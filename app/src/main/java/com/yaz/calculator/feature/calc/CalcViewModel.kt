@@ -1,5 +1,13 @@
 package com.yaz.calculator.feature.calc
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.net.Uri
+import com.yaz.calculator.engine.NumberStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.Random
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -96,7 +104,10 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         viewModelScope.launch {
             ledger.loaded.first { it }
             val kept = ledger.data.value.expression
-            if (kept.isNotEmpty()) text.setTextAndPlaceCursorAtEnd(kept)
+            // What was typed while the file was read stays.
+            val typed = text.text.toString()
+            if (typed.isNotEmpty()) ledger.update { it.copy(expression = typed) }
+            else if (kept.isNotEmpty()) text.setTextAndPlaceCursorAtEnd(kept)
             restoring = false
             refreshShown()
             onChanged()
@@ -146,13 +157,29 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         return typing.piece(piece)
     }
 
+    /** Delete: after "=" it goes back to the expression that gave the result, then edits it. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#onDelete
+    // not ported: mUnprocessedChars (platform: the field keeps letters), announceClearedForAccessibility (in app/src/main/java/com/yaz/calculator/feature/calc/Display.kt#announceClearedForAccessibility), redisplayAfterFormulaChange (platform: the field redraws)
     fun backspace(): Feel {
-        // As ExactCalculator's onDelete: while it works, Delete only stops it.
+        // While it works, Delete only stops it.
         if (cancelIfEvaluating()) return Feel.TICK
         error = null
-        if (evaluated) { evaluated = false; previous = null; exactForm = null }
-        return typing.backspace()
+        if (evaluated) {
+            val expression = previous.orEmpty()
+            evaluated = false
+            previous = null
+            exactForm = null
+            text.setTextAndPlaceCursorAtEnd(expression)
+            expression.filter(Sym::isRef).forEach(::showLater)
+        }
+        val feel = typing.backspace()
+        if (text.text.isEmpty()) saysCleared = true
+        return feel
     }
+
+    /** True once AC or Delete left nothing: TalkBack is told. */
+    var saysCleared by mutableStateOf(false)
+        private set
 
     /**
      * Where the colour that clears the display starts (a key's centre in the
@@ -287,6 +314,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         snapshot().takeIf { it.text.isNotEmpty() || it.previous != null || it.error != null }?.let {
             cleared = it
             offer = Offer.UNDO
+            saysCleared = true
         }
         wipe()
         offerText = ""
@@ -331,6 +359,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         exactForm = null
         live = null
         extra = 0
+        mLongTimeout = false
     }
 
     fun toggleDegrees() {
@@ -342,16 +371,23 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     fun equals(): Feel {
         val expression = text.text.toString()
         // A number on its own stays as it is (ExactCalculator's onEquals).
-        if (evaluating?.isActive == true || expression.isBlank() || evaluated || !calc.interesting(expression)) return Feel.REJECT
+        // Nothing is stored before the ledger is read.
+        if (restoring || evaluating?.isActive == true || expression.isBlank() || evaluated || !calc.interesting(expression)) return Feel.REJECT
         val deg = degrees
+        val longTimeout = mLongTimeout
         evaluating = viewModelScope.launch {
-            val outcome = compute(EQUALS_MS) {
+            var tooBig = false
+            val outcome = compute(getTimeout(longTimeout)) {
                 val value = calc.evaluate(expression, deg)
-                if (isTooBig(value, required = true)) throw CalcException(CalcError.TOO_LARGE)
+                if (isTooBig(value, required = true, longTimeout = longTimeout)) {
+                    tooBig = true
+                    throw CalcException(CalcError.TOO_LARGE)
+                }
                 Outcome.Value(value, Format.write(value, room))
             }
             when (outcome) {
                 is Outcome.Failed -> {
+                    limitHit = tooBig || outcome.error == CalcError.TIMEOUT
                     error = outcome.error
                     live = null
                 }
@@ -360,6 +396,22 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         }
         return Feel.DONE
     }
+
+    private var mLongTimeout by mutableStateOf(false)
+    private var limitHit by mutableStateOf(false)
+
+    /** "More time" is offered once, under a calculation its limit stopped or found too large. */
+    val offersMoreTime: Boolean get() = limitHit && !mLongTimeout && error != null
+
+    /** The same expression again, with the longer limits, until it is cleared. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#setLongTimeout
+    fun setLongTimeout(): Feel {
+        mLongTimeout = true
+        return equals()
+    }
+
+    /** Evaluator's getTimeout: the short one is this app's. */
+    private fun getTimeout(longTimeout: Boolean): Long = if (longTimeout) 15_000L else EQUALS_MS
 
     /** Is a computed result too big for decimal conversion? */
     // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#isTooBig
@@ -442,7 +494,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         extra += room * 3
         val wanted = extra
         viewModelScope.launch {
-            val outcome = compute(EQUALS_MS) {
+            val outcome = compute(NON_MAIN_TIMEOUT) {
                 val v = valueOf(c) ?: throw IllegalStateException()
                 Outcome.Value(v, Format.write(v, room, wanted))
             }
@@ -463,18 +515,21 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
 
     val memory: String? get() = ledger.data.value.memory
 
-    fun memoryStore(): Feel = withValue { source -> ledger.update { it.copy(memory = source) } }
+    // Of the screen's expression, or of [of] (a history line's result) in its angle unit.
+    fun memoryStore(of: String? = null, deg: Boolean = degrees): Feel =
+        withValue(of, deg) { source -> ledger.update { it.copy(memory = source) } }
 
-    fun memoryAdd(): Feel = withValue { source ->
+    fun memoryAdd(of: String? = null, deg: Boolean = degrees): Feel = withValue(of, deg) { source ->
         ledger.update { d -> d.copy(memory = d.memory?.let { "($it)+($source)" } ?: source) }
     }
 
-    fun memorySubtract(): Feel = withValue { source ->
+    fun memorySubtract(of: String? = null, deg: Boolean = degrees): Feel = withValue(of, deg) { source ->
         ledger.update { d -> d.copy(memory = d.memory?.let { "($it)${Sym.MINUS}($source)" } ?: "${Sym.MINUS}($source)") }
     }
 
     fun memoryRecall(): Feel {
         cancelIfEvaluating()
+        if (restoring) return Feel.REJECT
         val kept = memory ?: return Feel.REJECT
         val c = ledger.store(Stored(kept, degrees))
         startOver()
@@ -484,16 +539,17 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     }
 
     fun memoryClear(): Feel {
+        if (restoring) return Feel.REJECT
         ledger.update { it.copy(memory = null) }
         return Feel.DONE
     }
 
-    /** The expression on screen, as a stored value's source for the memory, when it has a value. */
-    private fun withValue(use: (String) -> Unit): Feel {
-        val expression = text.text.toString()
-        if (expression.isBlank()) return Feel.REJECT
+    /** The expression, as a stored value's source for the memory, when it has a value. */
+    private fun withValue(of: String?, deg: Boolean, use: (String) -> Unit): Feel {
+        val expression = of ?: text.text.toString()
+        if (restoring || expression.isBlank()) return Feel.REJECT
         // Kept as an expression worked out in its angle unit, so the memory stays exact.
-        val c = ledger.store(Stored(expression, degrees))
+        val c = ledger.store(Stored(expression, deg))
         use(c.toString())
         return Feel.DONE
     }
@@ -505,6 +561,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     /** A past result, taken into the expression where the cursor is. */
     fun takeResult(entry: Entry): Feel {
         cancelIfEvaluating()
+        if (restoring) return Feel.REJECT
         startOver()
         typing.append(entry.result)
         entry.result.filter(Sym::isRef).forEach(::showLater)
@@ -545,6 +602,90 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     fun spelled(t: CharSequence): String =
         t.map { c -> if (Sym.isRef(c)) shown[c]?.removeSuffix("…")?.ifEmpty { null } ?: "…" else c.toString() }.joinToString("")
 
+    // ---------- copy and paste ----------
+
+    /**
+     * The clip of the result on screen, live or not, or of a history line: every digit when that makes it exact,
+     * else what is shown, never a grouping mark, tagged as ours so that a paste here takes the exact value again.
+     * Null when there is nothing to copy.
+     */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorResult.java#copyContent
+    // not ported: setPrimaryClip (platform: the screen's clipboard), Toast (platform: Android shows copies)
+    suspend fun copyContent(style: NumberStyle, entry: Entry? = null): ClipData? {
+        if (restoring) return null
+        val screen = text.text.toString()
+        val result: String
+        val onScreen: String
+        if (entry != null) {
+            result = entry.result
+            onScreen = entry.shown
+        } else if (evaluated) {
+            result = screen
+            onScreen = screen.map { c -> if (Sym.isRef(c)) shown[c] ?: "…" else c.toString() }.joinToString("")
+        } else {
+            onScreen = live ?: return null
+            result = if (onScreen.endsWith("…")) ledger.store(Stored(screen, degrees)).toString() else onScreen
+        }
+        val c = result.singleOrNull()?.takeIf(Sym::isRef)
+        val full = c?.let {
+            val outcome = compute(NON_MAIN_TIMEOUT) {
+                val v = valueOf(c) ?: throw IllegalStateException()
+                Outcome.Value(v, Written(getFullCopyText(v, onScreen), exact = true, more = false))
+            }
+            (outcome as? Outcome.Value)?.written?.text
+        } ?: onScreen.removeSuffix("…")
+        val item = ClipData.Item(NumberStyle(style.point, null, style.point).show(full), null, capture(result))
+        return ClipData("calculator result", arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN), item)
+    }
+
+    /** Every digit of [value] when that is exact and not too long, else what is [onScreen]. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorResult.java#getFullCopyText
+    // not ported: mValid (platform: the value is there), formatResult (platform: digits already plain), translateResult (in app/src/main/java/com/yaz/calculator/engine/Format.kt#show)
+    private fun getFullCopyText(value: UnifiedReal, onScreen: String): String {
+        val fullText = onScreen.removeSuffix("…")
+        val fullTextIsExact = !onScreen.endsWith("…")
+        val mLsdOffset = value.digitsRequired()
+        if (fullTextIsExact || mLsdOffset == Int.MAX_VALUE ||
+            value.approxWholeNumberBitsGreaterThan(MAX_RECOMPUTE_DIGITS * 4)
+        ) return fullText
+        val mWholeLen = value.toStringTruncated(0).removeSuffix(".").length
+        val exponent = fullText.substringAfter(Sym.EXP, "0").replace(Sym.MINUS, '-').toInt()
+        val mLastDisplayedOffset = fullText.substringBefore(Sym.EXP).substringAfter(Sym.POINT, "").length - exponent
+        if (mWholeLen > MAX_RECOMPUTE_DIGITS || mWholeLen + mLsdOffset > MAX_RECOMPUTE_DIGITS ||
+            mLsdOffset - mLastDisplayedOffset > MAX_COPY_EXTRA
+        ) return fullText
+        // It's reasonable to compute and copy the exact result instead.
+        var rawResult = value.toStringTruncated(mLsdOffset.coerceAtLeast(0))
+        // Result has trailing decimal point. Remove it.
+        if (mLsdOffset <= 0) rawResult = rawResult.removeSuffix(".")
+        return rawResult.replace('-', Sym.MINUS)
+    }
+
+    /** Keeps [result] as the value last copied, under a new name of its own, and gives the URI that names it. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#capture
+    // not ported: copyToSaved (platform: the value is stored)
+    private fun capture(result: String): Uri {
+        // Generate a new (entirely private) URI for this result.
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val isoDate = df.format(Date())
+        val mSavedName = "com.yaz.calculator," + isoDate + ":" + (Random().nextInt() and 0x3fffffff)
+        ledger.update { it.copy(saved = result, savedName = mSavedName) }
+        return uriForSaved(mSavedName)
+    }
+
+    private fun uriForSaved(mSavedName: String): Uri = Uri.Builder().scheme("tag").encodedOpaquePart(mSavedName).build()
+
+    /** What a paste of the clip tagged [uri] writes, when it is the result last copied here; null for any other. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#isLastSaved
+    fun isLastSaved(uri: Uri, style: NumberStyle): String? {
+        val data = ledger.data.value
+        val saved = data.saved ?: return null
+        if (uri != uriForSaved(data.savedName ?: return null)) return null
+        val written = style.show(saved)
+        // A negative number is one value: in parentheses, as CalculatorExpr's append keeps it.
+        return if (saved.startsWith(Sym.MINUS)) "${Sym.OPEN}$written${Sym.CLOSE}" else written
+    }
+
     // ---------- inside ----------
 
     private fun valueOf(c: Char): UnifiedReal? {
@@ -559,7 +700,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         if (shown[c] != null) return
         shown[c] = "…"
         viewModelScope.launch {
-            val outcome = compute(EQUALS_MS) {
+            val outcome = compute(NON_MAIN_TIMEOUT) {
                 val v = valueOf(c) ?: throw IllegalStateException()
                 Outcome.Value(v, Format.write(v, room))
             }
@@ -575,6 +716,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     }
 
     private fun onChanged() {
+        if (text.text.isNotEmpty()) saysCleared = false
         if (restoring) return
         liveJob?.cancel()
         val expression = text.text.toString()
@@ -602,6 +744,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         evaluated = false
         previous = null
         exactForm = null
+        mLongTimeout = false
         text.setTextAndPlaceCursorAtEnd("")
     }
 
@@ -622,6 +765,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         } else {
             ""
         }
+        if (kept.isEmpty() && id != null) mLongTimeout = false
         if (buffer == null) {
             text.setTextAndPlaceCursorAtEnd(kept)
         } else if (id != null) {
@@ -648,6 +792,11 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         const val QUICK_MAX_RESULT_BITS = 150000
         const val LIVE_MS = 1_500L
         const val EQUALS_MS = 10_000L
+        /** Evaluator's: a value already worked out once is given all the time it needs. */
+        const val NON_MAIN_TIMEOUT = 100_000L
+        /** CalculatorResult's bounds on what Copy works out again. */
+        const val MAX_RECOMPUTE_DIGITS = 2000
+        const val MAX_COPY_EXTRA = 100
         const val MAX_EXTRA = 3_000
     }
 }

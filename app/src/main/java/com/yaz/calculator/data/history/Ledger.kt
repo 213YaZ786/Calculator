@@ -33,7 +33,10 @@ data class LedgerData(
     val stored: Map<Int, Stored> = emptyMap(),
     val memory: String? = null,
     /** The expression on screen when the app was left. */
-    val expression: String = ""
+    val expression: String = "",
+    /** The result last copied, as kept, and the name its clip is tagged with: a paste here takes it back exact. */
+    val saved: String? = null,
+    val savedName: String? = null
 )
 
 /**
@@ -107,6 +110,7 @@ class Ledger(private val userPreferences: DataStore<LedgerData>, private val sco
             data.entries.forEach { walk(it.expression); walk(it.result) }
             data.memory?.let(::walk)
             walk(data.expression)
+            data.saved?.let(::walk)
             return data.copy(stored = data.stored.filterKeys { it in reached })
         }
     }

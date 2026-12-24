@@ -60,6 +60,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.platform.LocalView
 import com.yaz.calculator.ui.component.Haptics
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
@@ -115,9 +120,21 @@ fun KeyGrid(rows: List<List<KeyDef?>>, modifier: Modifier = Modifier, gap: Dp = 
     }
 }
 
+/** A key that vibrates on finger down (HapticButton); the system's setting rules. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/HapticButton.java#initVibration
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun Modifier.initVibration(view: View) = pointerInteropFilter { event ->
+    if (event.action == MotionEvent.ACTION_DOWN) {
+        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+    // Passthrough
+    false
+}
+
 @Composable
 private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
     val haptics = rememberHaptics()
+    val view = LocalView.current
     val press = remember { MutableInteractionSource() }
     // The keys fall off the screen and come back (Settings' version tapped seven times).
     val fall = remember { Animatable(0f) }
@@ -183,6 +200,7 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
                     .clip(shape)
                     .semantics { contentDescription = key.description }
                     .onGloballyPositioned { centre = it.boundsInRoot().center }
+                    .initVibration(view)
                     .combinedClickable(
                         interactionSource = press,
                         indication = LocalIndication.current,
@@ -193,7 +211,8 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
                         } }
                     ) {
                         val feel = key.pressAt?.invoke(centre) ?: key.press()
-                        feelIt(haptics, feel)
+                        // The key was felt as the finger landed; a refusal is said when it acts.
+                        if (feel == Feel.REJECT) haptics.reject()
                     }
             ) {
                 CompositionLocalProvider(LocalContentColor provides ink) {

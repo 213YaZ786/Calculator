@@ -12,6 +12,9 @@ import kotlin.math.sqrt
 import org.hipparchus.distribution.continuous.NormalDistribution
 import org.hipparchus.distribution.discrete.BinomialDistribution
 
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/BoundedRational.java#BIG_FIVE
+private val BIG_TWO = BigInteger.valueOf(2)
+
 private fun w(fr: String, en: String) = Words(fr, en)
 private fun f(symbol: String, fr: String, en: String, unit: String = "", whole: Boolean = false) = Field(symbol, Words(fr, en), unit, whole)
 private fun n(v: Double) = Solve.show(v)
@@ -48,7 +51,7 @@ private fun result(text: String) = Line(com.yaz.calculator.engine.Fractions.anno
 private fun radical(n: BigInteger): String {
     var outside = BigInteger.ONE
     var inside = n
-    var k = BigInteger.TWO
+    var k = BIG_TWO
     while (k.multiply(k) <= inside && k < BigInteger.valueOf(100_000)) {
         val sq = k.multiply(k)
         while (inside.mod(sq).signum() == 0) { inside = inside.divide(sq); outside = outside.multiply(k) }
@@ -216,12 +219,12 @@ val expert: List<Program> = listOf(
         require(m.signum() > 0 && m.bitLength() <= 62)
         val n0 = m
         val parts = mutableListOf<Pair<BigInteger, Int>>()
-        var p = BigInteger.TWO
+        var p = BIG_TWO
         while (p.multiply(p) <= m) {
             var e = 0
             while (m.mod(p).signum() == 0) { m = m.divide(p); e++ }
             if (e > 0) parts += p to e
-            p = if (p == BigInteger.TWO) BigInteger.valueOf(3) else p.add(BigInteger.TWO)
+            p = if (p == BIG_TWO) BigInteger.valueOf(3) else p.add(BIG_TWO)
         }
         if (m > BigInteger.ONE) parts += m to 1
         val count = parts.fold(1) { acc, (_, e) -> acc * (e + 1) }

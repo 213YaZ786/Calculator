@@ -6,7 +6,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import android.content.ClipData
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.text.style.TextAlign
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -366,7 +367,7 @@ private fun ResultActions(vm: CalcViewModel, style: NumberStyle) {
     val extent = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     val shade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     AnimatedVisibility(
-        visible = result != null || ledger.memory != null || offer != null,
+        visible = result != null || ledger.memory != null || offer != null || vm.offersMoreTime,
         enter = expandVertically(extent) + fadeIn(shade),
         exit = shrinkVertically(extent) + fadeOut(shade)
     ) {
@@ -377,6 +378,10 @@ private fun ResultActions(vm: CalcViewModel, style: NumberStyle) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (offer != null) UndoPill(offer) { feelIt(haptics, vm.undoOrRedo()) }
+            // Under a calculation its limit stopped: ExactCalculator's "Use longer timeouts".
+            if (vm.offersMoreTime) ZoneSurface(shape = CircleShape, accent = true, onClick = { feelIt(haptics, vm.setLongTimeout()) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("More time", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             if (result != null) {
                 val text = style.show(result)
                 var copied by remember { mutableStateOf(false) }
@@ -389,7 +394,7 @@ private fun ResultActions(vm: CalcViewModel, style: NumberStyle) {
                 ResultAction(if (copied) AppIcons.CheckCircle else AppIcons.Copy, if (copied) "Copied" else "Copy") {
                     haptics.done()
                     copied = true
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
+                    scope.launch { vm.copyContent(style)?.let { clipboard.setClipEntry(ClipEntry(it)) } }
                 }
                 ResultAction(AppIcons.Share, "Share") {
                     haptics.tick()
@@ -502,8 +507,9 @@ private fun wideScientific(vm: CalcViewModel): List<List<KeyDef?>> {
 }
 
 private fun fn(vm: CalcViewModel, inv: Boolean, name: String, inverse: String) =
-    if (inv) KeyDef(inverse, KeyKind.FUNCTION, "Inverse $name") { vm.piece("$inverse(") }
-    else KeyDef(name, KeyKind.FUNCTION, name) { vm.piece("$name(") }
+    // Named as ExactCalculator names its keys: "sine", "inverse sine".
+    if (inv) KeyDef(inverse, KeyKind.FUNCTION, toDescriptiveString("$inverse(")?.removeSuffix(" left parenthesis") ?: inverse) { vm.piece("$inverse(") }
+    else KeyDef(name, KeyKind.FUNCTION, toDescriptiveString("$name(")?.removeSuffix(" left parenthesis") ?: name) { vm.piece("$name(") }
 
 /** Material's least touch target. */
 private val KEY_MIN = 48.dp

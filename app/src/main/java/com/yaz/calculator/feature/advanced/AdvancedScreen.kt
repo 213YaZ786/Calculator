@@ -605,7 +605,8 @@ private fun goldRow(adv: AdvancedViewModel, onQuit: () -> Unit, open: (Menu) -> 
 
 private fun functionRow(calc: CalcViewModel, adv: AdvancedViewModel): List<KeyDef?> =
     listOf("sin", "cos", "tan", "ln", "log").map { f ->
-        KeyDef(f, KeyKind.FUNCTION, f) { key(calc, adv) { it.piece("$f(") } }
+        // Named as ExactCalculator names its keys: "sine", "natural logarithm".
+        KeyDef(f, KeyKind.FUNCTION, com.yaz.calculator.feature.calc.toDescriptiveString("$f(")?.removeSuffix(" left parenthesis") ?: f) { key(calc, adv) { it.piece("$f(") } }
     }
 
 private fun mainKeys(calc: CalcViewModel, adv: AdvancedViewModel, style: NumberStyle): List<List<KeyDef?>> {

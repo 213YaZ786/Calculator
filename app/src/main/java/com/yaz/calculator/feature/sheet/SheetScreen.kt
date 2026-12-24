@@ -113,6 +113,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.yaz.calculator.engine.Fractions
 import com.yaz.calculator.feature.calc.fitSize
+import com.yaz.calculator.feature.calc.fadedEdges
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onEach
 import com.yaz.calculator.engine.UnifiedReal
@@ -254,8 +256,7 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
             ) {
                 Spacer(Modifier.height(padding.calculateTopPadding() + 8.dp))
                 // A line is as tall as a touch target at least, so that each result can be touched.
-                // And holds a result that takes two lines at its smallest.
-                val lineStyle = LINE.copy(lineHeight = with(density) { maxOf(LINE.lineHeight.toPx(), 48.dp.toPx(), (RESULT_MIN * 1.2f).toPx() * 2).toSp() })
+                val lineStyle = LINE.copy(lineHeight = with(density) { maxOf(LINE.lineHeight.toPx(), 48.dp.toPx()).toSp() })
                 val drawnStyle = LocalTextStyle.current.merge(lineStyle)
                 ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter)) {
                     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -309,13 +310,14 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                         } else {
                                             val result = shownText(shown, style)
                                             // The size is the calculator's fitSize, the largest that holds the column; a result
-                                            // too long at the smallest goes on under itself, never cut.
+                                            // too long at the smallest stays on its line and scrolls sideways (CalculatorResult),
+                                            // faded where it is cut.
+                                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicMarqueeSamples.kt#BasicMarqueeWithFadedEdgesSample
+                                            // not ported: BasicMarqueeWithFadedEdgesSample (in app/src/main/java/com/yaz/calculator/feature/calc/History.kt#fadedEdges)
                                             val size = fitSize(measurer, result, with(density) { resultWidth.roundToPx() }, LINE.fontSize, RESULT_MIN, drawnStyle.copy(fontWeight = FontWeight.Bold))
-                                            Text(
-                                            result,
-                                            style = drawnStyle.copy(fontSize = size, lineHeight = size * 1.2f, textAlign = TextAlign.End, fontWeight = if (shown.total) FontWeight.Bold else FontWeight.Medium),
-                                            color = colors.primary,
-                                            modifier = Modifier
+                                            val scroll = rememberScrollState()
+                                            Box(
+                                            Modifier
                                                 .layout { measurable, constraints ->
                                                     val placeable = measurable.measure(constraints)
                                                     val own = placeable[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: 0
@@ -330,7 +332,18 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                                     val text = shownText(shown.copy(text = shown.text.removeSuffix("…"), exact = null), style)
                                                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
                                                 }
-                                            )
+                                            ) {
+                                                // A short one stands at the column's end, a long one is read from its beginning.
+                                                Box(Modifier.fadedEdges(scroll).widthIn(min = resultWidth), contentAlignment = Alignment.CenterEnd) {
+                                                    Text(
+                                                        result,
+                                                        style = drawnStyle.copy(fontSize = size, fontWeight = if (shown.total) FontWeight.Bold else FontWeight.Medium),
+                                                        color = colors.primary,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     start += line.length + 1

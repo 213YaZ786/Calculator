@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -91,7 +92,8 @@ class CalculatorBehaviourTest : ScreenshotBase() {
     fun equalsThenTheNextKeyMoveTheResultOneWayAndNeverTheKeys() {
         phone()
         press("1", "Divide", "7")
-        val followed = listOf(top("Expression"), top("7"), top("Equals"))
+        // The field says its expression once written: followed by its tag.
+        val followed = listOf({ compose.onNodeWithTag("field").fetchSemanticsNode().boundsInRoot.top }, top("7"), top("Equals"))
         val (result, seven, equals) = follow(followed) { tap("Equals") }
         glides("the result at =", result)
         assertEquals("7 moved at =", 1, seven.distinct().size)

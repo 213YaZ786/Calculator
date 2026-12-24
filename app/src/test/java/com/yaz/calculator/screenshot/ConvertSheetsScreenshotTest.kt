@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.calculator.data.rates.Rates
 import com.yaz.calculator.data.rates.RatesState
+import com.yaz.calculator.data.sheets.Sheet
 import com.yaz.calculator.navigation.Asked
 import org.junit.After
 import org.junit.Before
@@ -105,4 +106,17 @@ class ConvertSheetsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun sheetEdge() = captureEdge("sheet", interact = opened)
+
+    // Results longer than their column: one line each, scrolled sideways.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    @Test
+    fun sheetLong() = capture(
+        "sheet_long",
+        seed = Seeds.quiet.copy(sheets = listOf(Sheet("20", "# Long results\n123456789 * 987654321\n1234567 m in mm\n1234567 / 7\n12 * 7", FIXED_NOW))),
+        interact = {
+            sheetsTab()
+            compose.onAllNodesWithText("Long results").onFirst().performClick()
+            rest()
+        }
+    )
 }

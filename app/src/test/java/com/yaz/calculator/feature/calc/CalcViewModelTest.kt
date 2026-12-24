@@ -1,14 +1,24 @@
 package com.yaz.calculator.feature.calc
 
 import android.app.Application
+import android.content.ClipData
+import android.net.Uri
 import android.os.Looper
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.datastore.core.DataStore
 import com.yaz.calculator.data.PlainAead
 import com.yaz.calculator.data.history.Entry
 import com.yaz.calculator.di.ledgerDataStore
 import com.yaz.calculator.data.history.Ledger
+import com.yaz.calculator.data.history.LedgerData
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.updateAndGet
 import com.yaz.calculator.data.history.Stored
 import com.yaz.calculator.data.settings.SettingsStore
 import com.yaz.calculator.engine.CalcError
@@ -219,5 +229,142 @@ class CalcViewModelTest {
         assertNull(vm.live)
         vm.equals()
         await("too large") { vm.error == CalcError.TOO_LARGE }
+    }
+
+    /** Now in Android's in-memory store, its file read only once [opened] is completed. */
+    // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore-test/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/test/InMemoryDataStore.kt#InMemoryDataStore
+    private class InMemoryDataStore<T>(initialValue: T) : DataStore<T> {
+        private val held = MutableStateFlow(initialValue)
+        val opened = CompletableDeferred<Unit>()
+        override val data = flow { opened.await(); emitAll(held) }
+        override suspend fun updateData(
+            transform: suspend (it: T) -> T,
+        ) = held.updateAndGet { transform(it) }
+    }
+
+    // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore-test/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/test/InMemoryDataStore.kt#InMemoryDataStore
+    private fun slow(kept: String): InMemoryDataStore<LedgerData> {
+        val data = InMemoryDataStore(LedgerData(expression = kept))
+        ledger = Ledger(data, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        vm = CalcViewModel(ledger, SettingsStore(ApplicationProvider.getApplicationContext<Application>()))
+        return data
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun whatIsTypedBeforeTheLedgerIsReadIsKept() {
+        val data = slow("99")
+        keys("12")
+        data.opened.complete(Unit)
+        await("the ledger is read") { ledger.loaded.value }
+        rest()
+        assertEquals("12", shown())
+        assertEquals("12", ledger.data.value.expression)
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun theKeptExpressionComesBackInAnEmptyField() {
+        slow("99").opened.complete(Unit)
+        await("the expression") { shown() == "99" }
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun equalsAndStoringWaitForTheLedger() {
+        slow("")
+        keys("1+2")
+        assertEquals(Feel.REJECT, vm.equals())
+        assertEquals(Feel.REJECT, vm.memoryStore())
+        assertEquals(Feel.REJECT, vm.memoryAdd())
+        assertEquals(Feel.REJECT, vm.takeResult(Entry("1+1", "2", "2", true, 0)))
+        assertEquals("1+2", shown())
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun deleteAfterEqualsGoesBackToTheExpression() {
+        result("12+34")
+        vm.backspace()
+        assertEquals("12+3", shown())
+        assertEquals(false, vm.evaluated)
+        assertNull(vm.previous)
+    }
+
+    private val comma = NumberStyle.of(Locale.GERMANY, true)
+
+    // https://robolectric.org/getting-started/
+    private fun copied(entry: Entry? = null): ClipData {
+        var clip: ClipData? = null
+        CoroutineScope(Dispatchers.Main.immediate).launch { clip = vm.copyContent(comma, entry) }
+        await("the clip") { clip != null }
+        return clip!!
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun aCopyHasNoGroupingMarkAndEveryDigitWhenThatIsExact() {
+        result("1234×1000")
+        assertEquals("1234000", copied().getItemAt(0).text.toString())
+        vm.clear()
+        // 2⁻³⁰ ends, past what the line holds: all of it is copied.
+        result("1÷2^30")
+        assertEquals("0,000000000931322574615478515625", copied().getItemAt(0).text.toString())
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun ourOwnCopyIsPastedBackAsTheExactValue() {
+        val c = result("1÷3")
+        val clip = copied()
+        assertEquals(true, clip.getItemAt(0).text.startsWith("0,333"))
+        val uri = clip.getItemAt(0).uri
+        assertEquals(c, vm.isLastSaved(uri, comma))
+        assertNull(vm.isLastSaved(Uri.parse("tag:com.example,2026:1"), comma))
+        vm.clear()
+        keys("2")
+        keyboard(vm.isLastSaved(uri, comma)!!)
+        assertEquals("2×$c", shown())
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun aHistoryLineIsCopiedAndKeptInTheMemory() {
+        assertEquals("1234,5", copied(Entry("2469÷2", "1234.5", "1234.5", true, 0)).getItemAt(0).text.toString())
+        assertEquals(Feel.DONE, vm.memoryStore("1234.5", true))
+        assertEquals("1234.5", ledger.data.value.stored[vm.memory!!.single().code]!!.source)
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun moreTimeIsOfferedOnceUnderACalculationTooLarge() {
+        keys("10^100000")
+        vm.equals()
+        await("too large") { vm.error == CalcError.TOO_LARGE }
+        assertEquals(true, vm.offersMoreTime)
+        assertEquals(Feel.DONE, vm.setLongTimeout())
+        await("the result") { vm.evaluated }
+        vm.clear()
+        keys("10^300000")
+        vm.equals()
+        await("too large") { vm.error == CalcError.TOO_LARGE }
+        vm.setLongTimeout()
+        await("too large again") { vm.error == CalcError.TOO_LARGE && !vm.offersMoreTime }
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun noMoreTimeForAnErrorOfDomain() {
+        keys("1÷0")
+        vm.equals()
+        await("an error") { vm.error != null }
+        assertEquals(false, vm.offersMoreTime)
+    }
+
+    // https://robolectric.org/getting-started/
+    @Test
+    fun aPasteHoldingInvisibleCharactersIsReadWithoutThem() {
+        keyboard("\uFEFF1\u200B2\u200E+\u2066\u202A3\u2060\u2069")
+        assertEquals("12+3", shown())
     }
 }

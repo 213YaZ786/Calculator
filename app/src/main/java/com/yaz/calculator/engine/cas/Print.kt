@@ -5,6 +5,9 @@ import java.math.BigInteger
 /** An expression as a student writes it: 3x² − 2x + 1, (x + 1)/(x² + 1), √(x), eˣ, ln|x|. */
 fun show(e: Ex): String = Printer.sum(e).replace("+ −", "− ")
 
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/BoundedRational.java#BIG_FIVE
+private val BIG_TWO = BigInteger.valueOf(2)
+
 private object Printer {
     private const val SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 
@@ -93,8 +96,8 @@ private object Printer {
         return when {
             k == Q.HALF -> "√" + if (atom) product(base) else "(${sum(base)})"
             // x^(3/2) = x√x, (x + 1)^(5/2) = (x + 1)²√(x + 1).
-            k != null && k.d == java.math.BigInteger.TWO && k.sign > 0 -> {
-                val whole = k.n.divide(java.math.BigInteger.TWO)
+            k != null && k.d == BIG_TWO && k.sign > 0 -> {
+                val whole = k.n.divide(BIG_TWO)
                 val b = if (atom) product(base) else "(${sum(base)})"
                 (if (whole == java.math.BigInteger.ONE) b else b + superscript(whole)) + "√" + (if (atom) product(base) else "(${sum(base)})")
             }

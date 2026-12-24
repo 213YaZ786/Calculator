@@ -371,20 +371,28 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = koinViewMo
             },
             onDismiss = { dialog = OpenDialog.NONE }
         )
-        OpenDialog.CLEAR -> ZoneAlertDialog(
-            onDismissRequest = { dialog = OpenDialog.NONE },
-            title = { Text("Clear the history?") },
-            confirmButton = {
-                BoldButton(filled = true, onClick = {
-                    viewModel.clearHistory()
-                    haptics.done()
-                    dialog = OpenDialog.NONE
-                }) { Text("Clear", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { QuietButton(onClick = { dialog = OpenDialog.NONE }) { Text("Cancel") } }
-        )
+        OpenDialog.CLEAR -> ClearHistoryDialog(viewModel::clearHistory) { dialog = OpenDialog.NONE }
         OpenDialog.NONE -> Unit
     }
+}
+
+/** The confirmation before the history is cleared, the same from Settings and from a history line. */
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/favorites/FavoritesScreen.kt#ClearFrequentsDialog
+@Composable
+internal fun ClearHistoryDialog(clearHistory: () -> Unit, onDismissRequest: () -> Unit) {
+    val haptics = rememberHaptics()
+    val okListener = {
+        onDismissRequest()
+        clearHistory()
+        haptics.done()
+    }
+    ZoneAlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text("Clear the history?") },
+        confirmButton = { BoldButton(filled = true, onClick = okListener) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { QuietButton(onClick = onDismissRequest) { Text("Cancel") } },
+        refuseObscuredTaps = true
+    )
 }
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {

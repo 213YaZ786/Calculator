@@ -1,6 +1,9 @@
 package com.yaz.calculator.screenshot
 
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
@@ -71,4 +74,18 @@ class CalculatorScreenshotTest : ScreenshotBase() {
 
     @Test
     fun bandEdge() = captureEdge("calc_band", seed = scientific)
+
+    // The result's long press menu, a window of its own.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    @Test
+    fun resultMenu() = capture("calc_menu", window = true, interact = {
+        keys("1", "Divide", "7", "Equals")()
+        compose.onNodeWithTag("field").performTouchInput { longClick() }
+        rest()
+    })
+
+    // A calculation too large for the first limits offers more time.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    @Test
+    fun moreTime() = capture("calc_more_time", interact = keys("1", "0", "Power", "1", "0", "0", "0", "0", "0", "Equals"))
 }

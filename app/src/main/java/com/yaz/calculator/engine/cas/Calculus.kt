@@ -4,6 +4,10 @@ import java.math.BigInteger
 
 // Derivatives, expansion and polynomials, by the textbook rules.
 
+// BigInteger.TWO is Android 13's.
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/BoundedRational.java#BIG_FIVE
+private val BIG_TWO = BigInteger.valueOf(2)
+
 /** f′, simplified. */
 fun derivative(e: Ex): Ex = simplify(d(e))
 
@@ -46,7 +50,7 @@ fun expand(e: Ex): Ex = when (e) {
     is Pow -> {
         val b = expand(e.base)
         val k = (e.exp as? Num)?.q
-        if (b is Add && k != null && k.isInteger && k.n in BigInteger.TWO..BigInteger.valueOf(12)) (1 until k.n.toInt()).fold(b as Ex) { acc, _ -> distribute(acc, b) }
+        if (b is Add && k != null && k.isInteger && k.n in BIG_TWO..BigInteger.valueOf(12)) (1 until k.n.toInt()).fold(b as Ex) { acc, _ -> distribute(acc, b) }
         else simplify(Pow(b, e.exp))
     }
     is Fn -> simplify(Fn(e.name, expand(e.arg)))

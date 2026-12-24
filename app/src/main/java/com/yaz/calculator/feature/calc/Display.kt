@@ -66,6 +66,19 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.NativeClipboard
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
+import com.yaz.calculator.ui.component.PillItem
+import com.yaz.calculator.ui.component.PillMenu
+import com.yaz.calculator.ui.component.PillMotion
+import com.yaz.calculator.ui.component.rememberPillMenu
+import com.yaz.calculator.ui.icon.AppIcons
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
@@ -111,7 +124,12 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
     val output = remember(style, refs) { OutputTransformation { showIn(this, style) { refs[it] ?: "…" } } }
     val clipboard = LocalClipboard.current
     val swipeHaptics = com.yaz.calculator.ui.component.rememberHaptics()
-    val spelling = remember(style, clipboard) { SpelledClipboard(clipboard) { style.show(vm.spelled(it)) } }
+    // A copy from the field gives no grouping mark; a paste of our own copy gives the exact value back.
+    val spelling = remember(vm, style, clipboard) {
+        SpelledClipboard(clipboard, { NumberStyle(style.point, null, style.point).show(vm.spelled(it)) }, { vm.isLastSaved(it, style) })
+    }
+    val menu = rememberPillMenu()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     // A swipe across the display deletes the last character, one a swipe (Apple's Calculator);
     // the expression follows the finger a little and springs back.
@@ -125,7 +143,8 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
     val toXDelta = 10.dp
     val input = remember(vm, style) {
         InputTransformation {
-            val inserted = cleanIn(this, style)
+            // After "=", what is put in starts again or goes on: it is never joined to the result's digits.
+            val inserted = cleanIn(this, style, vm.evaluated)
             if (inserted == null) {
                 feelIt(swipeHaptics, Feel.REJECT)
                 swipeScope.launch {
@@ -136,6 +155,8 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
             } else if (changes.changeCount > 0) {
                 vm.cancelIfEvaluating()
                 vm.switchToInput(inserted.firstOrNull(), this, inserted)
+                // A stored value pasted in is worked out for the screen.
+                inserted.filter(Sym::isRef).forEach(vm::showLater)
             }
         }
     }
@@ -191,10 +212,22 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
             Modifier.fillMaxWidth().heightIn(max = room - ACTIONS_ROOM).verticalScroll(rememberScrollState(), reverseScrolling = true),
             horizontalAlignment = Alignment.End
         ) {
+            // The expression and the line under it: the item its long press menu lifts.
+            Column(Modifier.fillMaxWidth().then(menu.tracker), horizontalAlignment = Alignment.End) {
             // 07734 turns upside down into hELLO; 213786 is the app's ⵣ, glowing.
             val egg = if (vm.evaluated) Eggs.word(vm.previous) else null
+            val words = toSpannableStringBuilder(shownText)
             if (egg != null) EggWord(egg, size) else CompositionLocalProvider(LocalClipboard provides spelling) {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
+                    // After "=" this box is the result: TalkBack says it once, and a long press opens its menu.
+                    // CalculatorResult's live region: polite once there is a result to read.
+                    Box(Modifier.fillMaxWidth().heightIn(min = if (vm.evaluated) 48.dp else 0.dp).testTag("field").semantics {
+                        if (vm.evaluated) {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = words
+                            onLongClick("More") { menu.open(); true }
+                        }
+                    }) {
                     // Drawn again when a stored result's digits arrive: the field keeps its first rendering otherwise.
                     // Its height is followed from outside, so that the new field glides from the old one's.
                     Box(Modifier.fillMaxWidth().animateContentSize(follow)) {
@@ -217,18 +250,23 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                             .heightIn(min = with(density) { size.toDp() } * 1.2f)
                             .graphicsLayer { translationX = nudge.value + toXDelta.toPx() * kotlin.math.sin(2.0 * Math.PI * SHAKE_CYCLES * translate.value).toFloat() }
                             .focusRequester(focus)
-                            .semantics { contentDescription = "Expression" }
+                            // CalculatorFormula says its expression in words.
+                            .semantics { contentDescription = words.ifEmpty { "Expression" } }
                             .onPreviewKeyEvent { e ->
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 when {
                                     e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.NumPadEquals ||
                                         e.key == Key.Equals && !e.isShiftPressed -> { vm.equals(); true }
                                     e.key == Key.Escape -> { vm.clear(); true }
+                                    // As the delete key: after "=" back to the expression (Calculator's onDelete).
+                                    e.key == Key.Backspace && vm.evaluated -> { vm.backspace(); true }
                                     else -> false
                                 }
                             }
                     )
                     }
+                    }
+                    if (vm.evaluated) Box(Modifier.matchParentSize().pointerInput(menu) { detectTapGestures(onLongPress = { menu.open() }) })
                     }
                 }
             }
@@ -242,9 +280,19 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
             }
             // The result in words (Calzy), asked from its actions: in the line under the
             // result when that line is empty, under it otherwise.
-            val words = if (vm.evaluated && vm.inWords) remember(vm.text.text, vm.shown.toMap()) { vm.resultText()?.let(::inWords) } else null
+            val spelt = if (vm.evaluated && vm.inWords) remember(vm.text.text, vm.shown.toMap()) { vm.resultText()?.let(::inWords) } else null
+            // The live result, or the exact form, is copied or kept by a long press too.
+            val held = line != null && error == null
             // The line keeps the height of a full size result, whatever it holds: nothing moves when it changes.
-            Box(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, with(density) { RESULT_LINE.toDp() })), contentAlignment = Alignment.CenterEnd) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, with(density) { RESULT_LINE.toDp() }))
+                    .then(
+                        if (held) Modifier.pointerInput(menu) { detectTapGestures(onLongPress = { menu.open() }) }
+                            .semantics(mergeDescendants = true) { onLongClick("More") { menu.open(); true } }
+                        else Modifier
+                    ),
+                contentAlignment = Alignment.CenterEnd
+            ) {
                 // One line, as large as fits down to 16 sp. The exact form ("= p/q") is scrolled when it does not fit,
                 // never cut (ExactCalculator's CalculatorResult: https://github.com/LineageOS/android_packages_apps_ExactCalculator/blob/lineage-22.2/app/src/main/java/com/android/calculator2/CalculatorResult.java);
                 // an error that does not fit at 16 sp wraps.
@@ -258,10 +306,20 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                     maxLines = if (error != null) 2 else 1,
                     softWrap = error != null,
                     modifier = Modifier.fillMaxWidth().then(if (error == null) Modifier.horizontalScroll(exactScroll) else Modifier)
+                        // CalculatorResult's live region, the live result and errors; "cleared" once nothing is left.
+                        .semantics {
+                            if (vm.saysCleared) announceClearedForAccessibility("cleared")
+                            else if (!vm.evaluated && line != null) liveRegion = LiveRegionMode.Polite
+                        }
                 )
-                if (line == null) Words(words)
+                if (line == null) Words(spelt)
             }
-            if (line != null) Words(words)
+            if (line != null) Words(spelt)
+            PillMenu(menu, menuResult(vm, swipeHaptics, "Copy", {
+                swipeHaptics.done()
+                scope.launch { vm.copyContent(style)?.let { clipboard.setClipEntry(ClipEntry(it)) } }
+            }))
+            }
         }
         actions()
         }
@@ -330,6 +388,30 @@ fun ResultAction(icon: ImageVector?, label: String, sign: String? = null, onClic
     }
 }
 
+/** Says that nothing is left, on the result's line. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#announceClearedForAccessibility
+// Android 16 deprecates announceForAccessibility: a polite live region says it.
+private fun SemanticsPropertyReceiver.announceClearedForAccessibility(cleared: String) {
+    liveRegion = LiveRegionMode.Polite
+    contentDescription = cleared
+}
+
+/** A result's long press: copy it, or put it, or [of], in the memory. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorResult.java#onMenuItemClick
+internal fun menuResult(
+    vm: CalcViewModel,
+    haptics: com.yaz.calculator.ui.component.Haptics,
+    menu_copy: String,
+    copyContent: () -> Unit,
+    of: String? = null,
+    deg: Boolean = vm.degrees
+): List<PillItem> = listOf(
+    PillItem(AppIcons.Copy, menu_copy, PillMotion.BOUNCE) { copyContent() },
+    PillItem(AppIcons.Memory, "Keep in memory", PillMotion.DROP) { feelIt(haptics, vm.memoryStore(of, deg)) },
+    PillItem(AppIcons.Add, "Add to memory", PillMotion.BOUNCE) { feelIt(haptics, vm.memoryAdd(of, deg)) },
+    PillItem(AppIcons.Undo, "Subtract from memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memorySubtract(of, deg)) }
+)
+
 fun errorText(error: CalcError): String = when (error) {
     CalcError.SYNTAX -> "Bad expression"
     CalcError.DIVIDE_BY_ZERO -> "Can't divide by 0"
@@ -374,7 +456,7 @@ internal fun showIn(buffer: androidx.compose.foundation.text.input.TextFieldBuff
  * here: the whole edit is then refused.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuffer, style: NumberStyle): String? {
+internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuffer, style: NumberStyle, evaluated: Boolean = false): String? {
     var put = ""
     for (i in buffer.changes.changeCount - 1 downTo 0) {
         val range = buffer.changes.getRange(i)
@@ -386,7 +468,7 @@ internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuf
         val named = inserted[0] == Sym.OPEN || inserted[0] in 'a'..'z' || inserted[0] in 'A'..'Z'
         val tail = if (named) before.takeLastWhile { it in 'a'..'z' || it in 'A'..'Z' } else ""
         before = before.dropLast(tail.length)
-        val read = addChars(tail + inserted, before, all.substring(range.max), style)
+        val read = addChars(tail + inserted, if (evaluated) "" else before, all.substring(range.max), style)
         if (read == null || all.length - inserted.length - tail.length + read.length > Typing.MAX_LENGTH) {
             buffer.revertAllChanges()
             return null
@@ -404,7 +486,8 @@ internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuf
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#addChars
 // not ported: mUnprocessedChars (platform: the field keeps letters), explicit (platform: paste is longer), switchToInput (in app/src/main/java/com/yaz/calculator/feature/calc/CalcViewModel.kt#switchToInput), groupingSeparator (in app/src/main/java/com/yaz/calculator/engine/Format.kt#read), addExponent (platform: E stays written)
 private fun addChars(moreChars: String, before: String, after: String, style: NumberStyle): String? {
-    val chars = style.read(moreChars)
+    val typed = moreChars.filterNot(::invisible)
+    val chars = style.read(typed)
     var current = 0
     val len = chars.length
     val out = StringBuilder()
@@ -443,12 +526,33 @@ private fun addChars(moreChars: String, before: String, after: String, style: Nu
     // Refuse to concatenate pasted content to a trailing constant.
     val first = out.firstOrNull()
     val last = before.lastOrNull()
-    if (first != null && last != null && (first.isDigit() || first == Sym.POINT) &&
-        (Sym.isRef(last) || moreChars.length > 1 && (last.isDigit() || last == Sym.POINT))
+    if (first != null && last != null && ((first.isDigit() || first == Sym.POINT) &&
+        (Sym.isRef(last) || typed.length > 1 && (last.isDigit() || last == Sym.POINT)) ||
+        // A stored value is a constant of its own, as CalculatorExpr's append takes it.
+        Sym.isRef(first) && (last.isDigit() || last == Sym.POINT || Sym.isRef(last)))
     ) out.insert(0, Sym.TIMES)
-    if (out.lastOrNull()?.isDigit() == true && after.firstOrNull()?.let(Sym::isRef) == true) out.append(Sym.TIMES)
+    val end = out.lastOrNull()
+    val next = after.firstOrNull()
+    if (end != null && next != null && (end.isDigit() && Sym.isRef(next) || Sym.isRef(end) && (next.isDigit() || Sym.isRef(next)))) out.append(Sym.TIMES)
     return out.toString()
 }
+
+/** Characters that are not seen, which text copied from elsewhere carries: read without them, never refused. */
+// https://raw.githubusercontent.com/PixelabsDev/Calculator/main/app/src/main/java/com/example/calculator/ExpressionFormatter.kt#L25-L34
+private val INVISIBLE_CLIPBOARD_CHARS = setOf(
+    '\u200B', // Zero-width space
+    '\u200C', // Zero-width non-joiner
+    '\u200D', // Zero-width joiner
+    '\uFEFF', // BOM / Zero-width no-break space
+    '\u2060', // Word joiner
+    '\u200E', // Left-to-right mark
+    '\u200F', // Right-to-left mark
+    '\u00AD'  // Soft hyphen
+)
+
+/** ICU's number parser ignores the bidirectional controls. */
+// https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/StaticUnicodeSets.java#L235
+private fun invisible(c: Char) = c in INVISIBLE_CLIPBOARD_CHARS || UCharacter.hasBinaryProperty(c.code, UProperty.BIDI_CONTROL)
 
 /** The key a character stands for. */
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/KeyMaps.java#keyForChar
@@ -487,8 +591,18 @@ private val NAMES: Map<String, String> = Sym.FUNCTIONS.associate { it.dropLast(1
 )
 
 /** Copying from the expression gives its digits as the user reads them, never the app's private characters. */
-private class SpelledClipboard(private val base: Clipboard, private val spell: (CharSequence) -> String) : Clipboard {
-    override suspend fun getClipEntry(): ClipEntry? = base.getClipEntry()
+private class SpelledClipboard(
+    private val base: Clipboard,
+    private val spell: (CharSequence) -> String,
+    private val isLastSaved: (android.net.Uri) -> String?
+) : Clipboard {
+    // Our own copy, known by the URI it is tagged with, is pasted as the value it was (Calculator's onPaste).
+    override suspend fun getClipEntry(): ClipEntry? {
+        val entry = base.getClipEntry()
+        val item = entry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+        val saved = item?.uri?.let(isLastSaved) ?: return entry
+        return ClipEntry(ClipData.newPlainText("", saved))
+    }
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
         val text = clipEntry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
         base.setClipEntry(if (text != null) ClipEntry(ClipData.newPlainText("", spell(text))) else clipEntry)

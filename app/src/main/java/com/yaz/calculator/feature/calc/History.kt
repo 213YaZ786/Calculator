@@ -1,6 +1,7 @@
 package com.yaz.calculator.feature.calc
 
 import com.yaz.calculator.ui.component.PageGutter
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.IntOffset
 import android.text.format.DateUtils
-import android.content.ClipData
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.yaz.calculator.feature.settings.ClearHistoryDialog
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.ClipEntry
@@ -77,6 +80,8 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
     }
     // Newest first in the list, drawn from the bottom up.
     val rows = remember(entries) { rowsOf(entries) }
+    var clearing by remember { mutableStateOf(false) }
+    if (clearing) ClearHistoryDialog(vm::clearHistory) { clearing = false }
     // The newest line is brought to the bottom when one is added.
     LaunchedEffect(entries.lastOrNull()?.at) { state.scrollToItem(0) }
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -100,7 +105,7 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
                     textAlign = TextAlign.Center,
                     modifier = item.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
                 )
-                is Row.Line -> Line(vm, style, row.entry, onTaken, item)
+                is Row.Line -> Line(vm, style, row.entry, onTaken, { clearing = true }, item)
             }
         }
     }
@@ -111,7 +116,7 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
  * takes the result; a swipe either way or its long press menu removes it.
  */
 @Composable
-private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: () -> Unit, modifier: Modifier = Modifier) {
+private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val menu = rememberPillMenu()
     val clipboard = LocalClipboard.current
@@ -158,13 +163,12 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
         }
         PillMenu(
             menu,
-            listOf(
-                PillItem(AppIcons.Copy, "Copy the result", PillMotion.BOUNCE) {
-                    haptics.done()
-                    val text = style.show(entry.shown.removeSuffix("…"))
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
-                },
-                PillItem(AppIcons.Delete, "Delete", PillMotion.WIGGLE, danger = true) { feelIt(haptics, vm.deleteEntry(entry)) }
+            menuResult(vm, haptics, "Copy the result", {
+                haptics.done()
+                scope.launch { vm.copyContent(style, entry)?.let { clipboard.setClipEntry(ClipEntry(it)) } }
+            }, entry.result, entry.degrees) + listOf(
+                PillItem(AppIcons.Delete, "Delete", PillMotion.WIGGLE, danger = true) { feelIt(haptics, vm.deleteEntry(entry)) },
+                PillItem(AppIcons.Delete, "Clear the history", PillMotion.WIGGLE, danger = true) { onClear() }
             )
         )
     }
@@ -175,12 +179,32 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
  * sideways and faded where it is cut.
  */
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/res/layout/history_item.xml#history_formula_container
-// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicMarqueeSamples.kt#BasicMarqueeWithFadedEdgesSample
-// not ported: BasicMarqueeWithFadedEdgesSample (in app/src/main/java/com/yaz/calculator/feature/calc/History.kt#HistoryFormulaContainer)
-// not ported: basicMarquee, MarqueeSpacing, iterations (platform: scrolled by finger)
 @Composable
 private fun HistoryFormulaContainer(text: String, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
+    BoxWithConstraints(modifier) {
+        val width = maxWidth
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            // A formula that fits leaves the swipe to the row.
+            modifier = Modifier.fadedEdges(scroll).widthIn(min = width)
+        )
+    }
+}
+
+/**
+ * One line scrolled sideways by the finger, faded where it is cut: a history line's formula, a sheet's result. A line
+ * that fits leaves the swipe to what is around it.
+ */
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicMarqueeSamples.kt#BasicMarqueeWithFadedEdgesSample
+// not ported: BasicMarqueeWithFadedEdgesSample (in app/src/main/java/com/yaz/calculator/feature/calc/History.kt#fadedEdges)
+// not ported: basicMarquee, MarqueeSpacing, iterations (platform: scrolled by finger)
+internal fun Modifier.fadedEdges(scroll: ScrollState): Modifier {
     val edgeWidth = 32.dp
     fun ContentDrawScope.drawFadedEdge(leftEdge: Boolean) {
         val edgeWidthPx = edgeWidth.toPx()
@@ -195,27 +219,13 @@ private fun HistoryFormulaContainer(text: String, modifier: Modifier = Modifier)
             blendMode = BlendMode.DstIn
         )
     }
-    BoxWithConstraints(modifier) {
-        val width = maxWidth
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    if (scroll.value > 0) drawFadedEdge(leftEdge = true)
-                    if (scroll.value < scroll.maxValue) drawFadedEdge(leftEdge = false)
-                }
-                // A formula that fits leaves the swipe to the row.
-                .horizontalScroll(scroll, enabled = scroll.maxValue > 0 && scroll.maxValue < Int.MAX_VALUE)
-                .widthIn(min = width)
-        )
-    }
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (scroll.value > 0) drawFadedEdge(leftEdge = true)
+            if (scroll.value < scroll.maxValue) drawFadedEdge(leftEdge = false)
+        }
+        .horizontalScroll(scroll, enabled = scroll.maxValue > 0 && scroll.maxValue < Int.MAX_VALUE)
 }
 
 private sealed interface Row {

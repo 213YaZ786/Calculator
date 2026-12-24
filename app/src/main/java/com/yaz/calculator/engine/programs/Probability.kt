@@ -14,7 +14,10 @@ import org.hipparchus.distribution.discrete.BinomialDistribution
 // list, Galton board, overbooking, sums of variables, Bienaymé-Tchebychev
 // against the binomial, random walk; eduscol 2017 for the walk's returns).
 
-private fun rng() = kotlin.random.Random(System.nanoTime())
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/BoundedRational.java#BIG_FIVE
+private val BIG_TWO = java.math.BigInteger.valueOf(2)
+
+private fun rng()= kotlin.random.Random(System.nanoTime())
 
 private fun pct(x: Double) = show(Math.round(x * 10_000) / 100.0) + " %"
 
@@ -128,7 +131,7 @@ val probability: List<Program> = listOf(
         repeat(n) { row = listOf(java.math.BigInteger.ONE) + row.zipWithNext { a, b -> a + b } + java.math.BigInteger.ONE; rows += row }
         val out = mutableListOf(res("n = $n : " + if (n <= 12) row.joinToString(" ") else row.take(4).joinToString(" ") + " … " + row.takeLast(2).joinToString(" ")))
         rows.take(8).forEachIndexed { i, r -> out += stp("n = $i : ${r.joinToString(" ")}") }
-        out += stp(say("Somme de la ligne n : 2ⁿ = ${java.math.BigInteger.TWO.pow(n)}", "Sum of row n: 2ⁿ = ${java.math.BigInteger.TWO.pow(n)}"))
+        out += stp(say("Somme de la ligne n : 2ⁿ = ${BIG_TWO.pow(n)}", "Sum of row n: 2ⁿ = ${BIG_TWO.pow(n)}"))
         // The odd entries: Sierpiński's triangle appears.
         val odd = ArrayList<P2>(); val even = ArrayList<P2>()
         rows.forEachIndexed { i, r -> r.forEachIndexed { k, c -> (if (c.testBit(0)) odd else even) += P2(k - i / 2.0, -i.toDouble()) } }
