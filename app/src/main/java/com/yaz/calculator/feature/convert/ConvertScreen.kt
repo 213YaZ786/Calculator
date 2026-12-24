@@ -113,6 +113,7 @@ import com.yaz.calculator.ui.component.DialogPane
 import com.yaz.calculator.ui.component.LoadingMark
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
+import com.yaz.calculator.ui.glass.LocalGlass
 import com.yaz.calculator.ui.icon.AppIcons
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -399,7 +400,7 @@ private fun RatesLine(vm: ConvertViewModel) {
                         else -> "No rates yet"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (state == RatesState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (state == RatesState.FAILED) LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 ZoneSurface(shape = CircleShape, onClick = { haptics.tick(); vm.rates.refresh() }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Fetch the rates again" }) {

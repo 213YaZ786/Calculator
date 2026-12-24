@@ -78,6 +78,7 @@ import com.yaz.calculator.ui.component.PillItem
 import com.yaz.calculator.ui.component.PillMenu
 import com.yaz.calculator.ui.component.PillMotion
 import com.yaz.calculator.ui.component.rememberPillMenu
+import com.yaz.calculator.ui.glass.LocalGlass
 import com.yaz.calculator.ui.icon.AppIcons
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -302,7 +303,7 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                 Text(
                     text,
                     style = TextStyle(fontSize = lineSize, textAlign = TextAlign.End),
-                    color = if (error != null) colors.error else colors.onSurfaceVariant,
+                    color = if (error != null) LocalGlass.current?.errorTint ?: colors.error else colors.onSurfaceVariant,
                     maxLines = if (error != null) 2 else 1,
                     softWrap = error != null,
                     modifier = Modifier.fillMaxWidth().then(if (error == null) Modifier.horizontalScroll(exactScroll) else Modifier)
@@ -341,7 +342,7 @@ private fun EggWord(word: String, size: TextUnit) {
             fontSize = if (lit) size * 1.6f else size,
             textAlign = TextAlign.End,
             fontWeight = FontWeight.Light,
-            color = if (lit) colors.primary else colors.onBackground,
+            color = if (lit) LocalGlass.current?.headingTint ?: colors.primary else colors.onBackground,
             shadow = if (lit) androidx.compose.ui.graphics.Shadow(colors.primary, blurRadius = breath) else null
         ),
         modifier = Modifier.fillMaxWidth().graphicsLayer { rotationZ = turn.value }
@@ -364,7 +365,7 @@ private fun Words(words: String?) {
         Text(
             words ?: last,
             style = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
-            color = MaterialTheme.colorScheme.primary,
+            color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
         )
     }

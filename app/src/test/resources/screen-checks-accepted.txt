@@ -1,6 +1,6 @@
 # Accepted findings of the screen checks (ui/ScreenChecks.kt): rule | picture prefix | element prefix | reason
 
-# The converter's result and its fraction are sized to fit (OneLine); the layout the check reads back is wider than the
-# box. The pictures show them whole.
-cut | convert_length | 1,810.512 | false: whole in the picture, shrunk to fit
-cut | convert_length | = 226,314/125 | false: whole in the picture, shrunk to fit
+ground | calc_empty_short_light | no text, no role | the shadow of the header's round buttons, level with the 10 % sample on a phone on its side
+ground | calc_live_short_light | no text, no role | the shadow of the header's round buttons, level with the 10 % sample on a phone on its side
+ground | convert_length_short_light | no text, no role | the shadow of the header's round button, level with the 10 % sample on a phone on its side
+ground | sheets_list_short_light | no text, no role | the shadow of the header's round button, level with the 10 % sample on a phone on its side

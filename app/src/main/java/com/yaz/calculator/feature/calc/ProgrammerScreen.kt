@@ -41,6 +41,7 @@ import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
+import com.yaz.calculator.ui.glass.LocalGlass
 import com.yaz.calculator.ui.icon.AppIcons
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloat
@@ -139,7 +140,7 @@ private fun BaseRow(base: Base, value: Long?, chosen: Boolean, error: String?, o
                 fontFamily = if (base == Base.BIN && error == null) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal
             ),
-            color = if (error != null) colors.error else if (chosen) colors.onSurface else colors.onSurfaceVariant,
+            color = if (error != null) LocalGlass.current?.errorTint ?: colors.error else if (chosen) colors.onSurface else colors.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
     }

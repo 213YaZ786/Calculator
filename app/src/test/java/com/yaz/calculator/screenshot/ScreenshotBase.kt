@@ -232,11 +232,11 @@ abstract class ScreenshotBase {
 
     // The narrowest phone, 320 dp wide, by day.
     // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/ScreenshotBase.kt#captureEdge
-    protected fun captureNarrowest(name: String, seed: Seed = Seeds.used, interact: () -> Unit = {}) {
+    protected fun captureNarrowest(name: String, seed: Seed = Seeds.used, asked: Asked? = null, interact: () -> Unit = {}) {
         val savedQualifiers = RuntimeEnvironment.getQualifiers()
         try {
             RuntimeEnvironment.setQualifiers("w320dp-h640dp-xhdpi")
-            draw(seed, null, false, false, interact)
+            draw(seed, asked, false, false, interact)
             take("src/test/screenshots/${name}_edge_320.png", false)
         } finally {
             RuntimeEnvironment.setQualifiers(savedQualifiers)

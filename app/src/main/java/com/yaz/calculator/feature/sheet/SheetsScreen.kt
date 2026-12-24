@@ -10,9 +10,9 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import com.yaz.calculator.ui.component.EmptyZone
+import com.yaz.calculator.ui.component.ListCapsule
 import com.yaz.calculator.ui.component.LoadingMark
 import com.yaz.calculator.ui.component.PageGutter
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
 import com.yaz.calculator.ui.component.PillItem
 import com.yaz.calculator.ui.component.PillMenu
 import com.yaz.calculator.ui.component.PillMotion
@@ -100,18 +99,19 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ZoneSurface(
-                shape = MaterialTheme.shapes.extraLarge,
+            // The capsule of every app's lists (the kit's ListCapsule), its icon where a face stands.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/feature/recents/RecentsScreen.kt#CallLine
+            // not ported: CallLine (in app/src/main/java/com/yaz/calculator/ui/component/ListCapsule.kt#ListCapsule)
+            ListCapsule(
                 accent = true,
                 onClick = {
                     haptics.firm()
                     onOpen(store.create().id)
                 },
-                modifier = Modifier.fillMaxWidth()            ) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(AppIcons.NoteAdd, contentDescription = null, modifier = Modifier.size(24.dp))
-                    Text("New sheet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp))
-                }
+                modifier = Modifier.fillMaxWidth(),
+                face = { Icon(AppIcons.NoteAdd, contentDescription = null, modifier = Modifier.size(24.dp)) }
+            ) {
+                Text("New sheet", style = MaterialTheme.typography.titleMedium)
             }
         }
         items(sheets, key = { it.id }) { sheet ->
@@ -131,44 +131,40 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
                 fadeOutSpec = motion.fastEffectsSpec()
             )
             SwipeRow(start = gone, end = gone, modifier = Modifier.fillMaxWidth().then(place).then(menu.tracker)) {
-            ZoneSurface(
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(
-                    onClickLabel = "Open",
-                    onLongClickLabel = "More",
-                    onClick = {
-                        haptics.tick()
-                        onOpen(sheet.id)
-                    },
-                    onLongClick = menu::open
-                )
+            ListCapsule(
+                modifier = Modifier.fillMaxWidth(),
+                onClickLabel = "Open",
+                onLongClickLabel = "More",
+                onClick = {
+                    haptics.tick()
+                    onOpen(sheet.id)
+                },
+                onLongClick = menu::open
             ) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    // A name whole, on as many lines as it needs, in its own direction; a word wider than a line hyphenated.
-                    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/feature/list/ForYou.kt
+                // A name whole, on as many lines as it needs, in its own direction; a word wider than a line hyphenated.
+                // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/feature/list/ForYou.kt
+                Text(
+                    sheet.title.ifEmpty { "Sheet" },
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, lineBreak = LineBreak.Simple, hyphens = Hyphens.Auto),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val rest = sheet.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).take(3).joinToString("\n")
+                if (rest.isNotEmpty()) {
                     Text(
-                        sheet.title.ifEmpty { "Sheet" },
-                        style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, lineBreak = LineBreak.Simple, hyphens = Hyphens.Auto),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    val rest = sheet.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).take(3).joinToString("\n")
-                    if (rest.isNotEmpty()) {
-                        Text(
-                            rest,
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                        )
-                    }
-                    Text(
-                        DateUtils.getRelativeTimeSpanString(sheet.updated).toString(),
-                        style = MaterialTheme.typography.labelLarge,
+                        rest,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp)
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                     )
                 }
+                Text(
+                    DateUtils.getRelativeTimeSpanString(sheet.updated).toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
             PillMenu(
                 menu,

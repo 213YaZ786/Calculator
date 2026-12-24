@@ -58,6 +58,7 @@ import com.yaz.calculator.engine.NumberStyle
 import com.yaz.calculator.ui.component.EmptyZone
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
+import com.yaz.calculator.ui.glass.LocalGlass
 import com.yaz.calculator.ui.icon.AppIcons
 import java.text.DateFormat
 import java.util.Date
@@ -101,7 +102,7 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
                 is Row.Day -> Text(
                     row.label,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                     modifier = item.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
                 )

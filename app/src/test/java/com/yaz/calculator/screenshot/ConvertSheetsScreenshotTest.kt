@@ -71,6 +71,14 @@ class ConvertSheetsScreenshotTest : ScreenshotBase() {
         rest()
     }
 
+    // Convert as it opens, before anything is typed.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    @Test
+    fun convertOpenedEdge() = captureEdge("convert_opened", asked = Asked.Convert)
+
+    @Test
+    fun convertOpenedNarrowest() = captureNarrowest("convert_opened", asked = Asked.Convert)
+
     @Test
     fun length() = capture("convert_length", asked = Asked.Convert, tablet = true, interact = typed)
 
@@ -92,6 +100,11 @@ class ConvertSheetsScreenshotTest : ScreenshotBase() {
 
     @Test
     fun unitDialogKept() = capture("convert_units_kept", seed = keptUnits, asked = Asked.Convert, interact = unitDialog, window = true)
+
+    // The same on the edge screens.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    @Test
+    fun unitDialogKeptEdge() = captureEdge("convert_units_kept", seed = keptUnits, asked = Asked.Convert, interact = unitDialog, window = true)
 
     @Test
     fun sheetsEmpty() = capture("sheets_empty", seed = Seeds.quiet, tablet = true, interact = sheetsTab)
