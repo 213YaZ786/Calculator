@@ -18,7 +18,42 @@ enum class Feel { TICK, DONE, REJECT }
 class Typing(val text: TextFieldState) {
 
     fun digit(d: Char): Feel {
-        insert(d.toString())
+        add(d.toString())
+        return Feel.TICK
+    }
+
+    /** A constant piece: after a stored value, and before one, the multiplication is written. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorExpr.java#add
+    // not ported: binary (in app/src/main/java/com/yaz/calculator/feature/calc/Typing.kt#operator)
+    private fun add(id: String) {
+        val lastTok = before().lastOrNull()
+        val nextTok = text.text.getOrNull(text.selection.max)
+        val opMul = if (lastTok != null && Sym.isRef(lastTok)) Sym.TIMES.toString() else ""
+        val after = if (nextTok != null && Sym.isRef(nextTok)) Sym.TIMES.toString() else ""
+        insert(opMul + id + after, back = after.length)
+    }
+
+    /** Whether what is before the cursor ends with a number or a stored value. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorExpr.java#hasTrailingConstant
+    // not ported: const_pi, const_e (platform: implicit multiplication reads)
+    private fun hasTrailingConstant(): Boolean {
+        val t = before().lastOrNull() ?: return false
+        return t.isDigit() || t == Sym.POINT || Sym.isRef(t)
+    }
+
+    /** A value taken from the history or the memory. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/CalculatorExpr.java#append
+    fun append(expr2: String): Feel {
+        val s = before()
+        val s2 = text.text.substring(text.selection.max)
+        // A negative result is one value among others: in parentheses.
+        // In an empty field too, so that x² squares it: (−3)² is 9.
+        val first = if (expr2.startsWith(Sym.MINUS)) "${Sym.OPEN}$expr2${Sym.CLOSE}" else expr2
+        // Two constants side by side would read as one number: an explicit multiplication.
+        val opMul = if (hasTrailingConstant()) Sym.TIMES.toString() else ""
+        val last = s2.firstOrNull()
+        val after = if (last != null && (last.isDigit() || Sym.isRef(last))) Sym.TIMES.toString() else ""
+        insert(opMul + first + after, back = after.length)
         return Feel.TICK
     }
 
@@ -27,33 +62,28 @@ class Typing(val text: TextFieldState) {
         var i = before.length
         while (i > 0 && before[i - 1].isDigit()) i--
         if (i > 0 && (before[i - 1] == Sym.POINT || before[i - 1] == Sym.EXP)) return Feel.REJECT
-        insert(if (before.isEmpty() || !before.last().isDigit()) "0." else ".")
+        add(if (before.isEmpty() || !before.last().isDigit()) "0." else ".")
         return Feel.TICK
     }
 
     fun operator(op: Char): Feel {
         if (!text.selection.collapsed) { insert(op.toString()); return Feel.TICK }
         val before = before()
-        if (before.isEmpty()) {
-            if (op != Sym.MINUS) return Feel.REJECT
-            insert(op.toString())
+        if (op != Sym.MINUS) {
+            // As CalculatorExpr.add: nothing but a minus after a prefix, the trailing operators replaced.
+            val kept = before.dropLastWhile { it in Sym.BINARY }
+            if (kept.isEmpty() || kept.last() == Sym.OPEN || kept.last() == Sym.SQRT || kept.last() == Sym.ARG ||
+                Sym.FUNCTIONS.any { kept.endsWith(it) }
+            ) return Feel.REJECT
+            replaceBefore(before.length - kept.length, op.toString())
             return Feel.TICK
         }
-        val last = before.last()
+        val last = before.lastOrNull()
+        val afterStrong = before.length >= 2 && before[before.length - 2] in STRONG
         when {
-            last in Sym.BINARY -> {
-                val afterStrong = before.length >= 2 && before[before.length - 2] in STRONG
-                when {
-                    op == Sym.MINUS && last in STRONG -> insert(op.toString())
-                    last == Sym.MINUS && afterStrong -> replaceBefore(2, op.toString())
-                    else -> replaceBefore(1, op.toString())
-                }
-            }
-            last == Sym.OPEN || last == Sym.SQRT || Sym.FUNCTIONS.any { before.endsWith(it) } -> {
-                if (op != Sym.MINUS) return Feel.REJECT
-                insert(op.toString())
-            }
-            else -> insert(op.toString())
+            last == null || last !in Sym.BINARY || last in STRONG -> insert(op.toString())
+            last == Sym.MINUS && afterStrong -> replaceBefore(2, op.toString())
+            else -> replaceBefore(1, op.toString())
         }
         return Feel.TICK
     }
@@ -79,7 +109,9 @@ class Typing(val text: TextFieldState) {
     }
 
     fun piece(piece: String): Feel {
-        insert(piece)
+        // 10^ after a number or a stored value multiplies it.
+        val times = if (piece.firstOrNull()?.isDigit() == true && hasTrailingConstant()) Sym.TIMES.toString() else ""
+        insert(times + piece)
         return Feel.TICK
     }
 
@@ -98,12 +130,12 @@ class Typing(val text: TextFieldState) {
 
     fun clear() = text.setTextAndPlaceCursorAtEnd("")
 
-    fun insert(piece: String) {
+    fun insert(piece: String, back: Int = 0) {
         if (text.text.length + piece.length > MAX_LENGTH) return
         val at = text.selection
         text.edit {
             replace(at.min, at.max, piece)
-            selection = TextRange(at.min + piece.length)
+            selection = TextRange(at.min + piece.length - back)
         }
     }
 

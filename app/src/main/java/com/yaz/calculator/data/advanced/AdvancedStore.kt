@@ -1,19 +1,17 @@
 package com.yaz.calculator.data.advanced
 
-import android.content.Context
-import com.yaz.calculator.core.common.writeBytesAtomically
-import com.yaz.calculator.core.security.Vault
-import java.io.File
+import android.util.Log
+import androidx.datastore.core.DataStore
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** One of the Y= functions: its expression in x (the app's form) and whether it is drawn. */
 @Serializable
@@ -46,23 +44,27 @@ data class AdvancedData(
 }
 
 /** The advanced mode's functions, window and table, in one file sealed by the Keystore (Vault). */
-class AdvancedStore(context: Context, private val scope: CoroutineScope) {
+class AdvancedStore(private val userPreferences: DataStore<AdvancedData>, private val scope: CoroutineScope) {
 
-    private val file = File(context.filesDir, "advanced.bin")
-    private val json = Json { ignoreUnknownKeys = true }
     private val _data = MutableStateFlow(AdvancedData())
     val data: StateFlow<AdvancedData> = _data.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    /** The file was read: only then is it written. */
+    private var readable = false
     private var pending: Job? = null
 
     init {
-        scope.launch(Dispatchers.IO) {
-            val read = runCatching {
-                if (!file.exists()) return@runCatching null
-                Vault.open(file.readBytes(), LABEL)?.let { json.decodeFromString<AdvancedData>(it.decodeToString()) }
-            }.getOrNull()
-            if (read != null) _data.value = read.copy(functions = (read.functions + List(AdvancedData.FUNCTIONS) { Function() }).take(AdvancedData.FUNCTIONS))
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#userData
+        scope.launch {
+            try {
+                val read = userPreferences.data.first()
+                _data.value = read.copy(functions = (read.functions + List(AdvancedData.FUNCTIONS) { Function() }).take(AdvancedData.FUNCTIONS))
+                readable = true
+            } catch (ioException: IOException) {
+                Log.e("AdvancedStore", "Failed to read user preferences", ioException)
+            }
             _loaded.value = true
         }
     }
@@ -72,13 +74,15 @@ class AdvancedStore(context: Context, private val scope: CoroutineScope) {
         if (next == _data.value) return
         _data.value = next
         pending?.cancel()
-        pending = scope.launch(Dispatchers.IO) {
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#setTopicIdFollowed
+        pending = scope.launch {
             delay(500)
-            runCatching { file.writeBytesAtomically(Vault.seal(json.encodeToString(_data.value).encodeToByteArray(), LABEL)) }
+            if (!readable) return@launch
+            try {
+                userPreferences.updateData { _data.value }
+            } catch (ioException: IOException) {
+                Log.e("AdvancedStore", "Failed to update user preferences", ioException)
+            }
         }
-    }
-
-    private companion object {
-        const val LABEL = "advanced"
     }
 }

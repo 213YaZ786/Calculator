@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
  * result in its place. The phone's keyboard never opens: the keys below are the keyboard,
  * and a hardware keyboard types directly (Enter or = gives the result).
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -113,7 +113,6 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
     // A new transformation whenever a stored result's digits arrive, so the line shows them.
     val refs = vm.shown.toMap()
     val output = remember(style, refs) { OutputTransformation { showIn(this, style) { refs[it] ?: "…" } } }
-    val input = remember(style) { InputTransformation { cleanIn(this, style) } }
     val clipboard = LocalClipboard.current
     val swipeHaptics = com.yaz.calculator.ui.component.rememberHaptics()
     val spelling = remember(style, clipboard) { SpelledClipboard(clipboard) { style.show(vm.spelled(it)) } }
@@ -122,6 +121,22 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
     // the expression follows the finger a little and springs back.
     val nudge = remember { androidx.compose.animation.core.Animatable(0f) }
     val swipeScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A paste holding what means nothing here is refused whole: the field shakes.
+    val input = remember(vm, style) {
+        InputTransformation {
+            val inserted = cleanIn(this, style)
+            if (inserted == null) {
+                feelIt(swipeHaptics, Feel.REJECT)
+                swipeScope.launch {
+                    nudge.snapTo(with(density) { 16.dp.toPx() })
+                    nudge.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f))
+                }
+            } else if (changes.changeCount > 0) {
+                vm.cancelIfEvaluating()
+                vm.switchToInput(inserted.firstOrNull(), this, inserted)
+            }
+        }
+    }
     BoxWithConstraints(
         modifier
             .pointerInput(vm) {
@@ -337,20 +352,124 @@ internal fun showIn(buffer: androidx.compose.foundation.text.input.TextFieldBuff
     }
 }
 
-/** What is typed on a hardware keyboard or pasted, in the app's form; anything else stays out. */
-internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuffer, style: NumberStyle) {
-    val now = buffer.asCharSequence().toString()
-    val clean = style.read(now).filter { it in ALLOWED || it.isDigit() || Sym.isRef(it) }
-    if (clean == now) return
-    val end = (buffer.selection.end + clean.length - now.length).coerceIn(0, clean.length)
-    buffer.replace(0, buffer.length, clean)
-    buffer.selection = TextRange(end)
+/**
+ * What a hardware keyboard or a paste put in, turned into the app's form; only
+ * that is read, what was in the field already is left as it is. Returns what
+ * was put in ("" for a deletion), or null when something in it means nothing
+ * here: the whole edit is then refused.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuffer, style: NumberStyle): String? {
+    var put = ""
+    for (i in buffer.changes.changeCount - 1 downTo 0) {
+        val range = buffer.changes.getRange(i)
+        if (range.collapsed) continue
+        val all = buffer.asCharSequence().toString()
+        val inserted = all.substring(range.min, range.max)
+        var before = all.substring(0, range.min)
+        // The letters of a name typed one by one are read with what follows them.
+        val named = inserted[0] == Sym.OPEN || inserted[0] in 'a'..'z' || inserted[0] in 'A'..'Z'
+        val tail = if (named) before.takeLastWhile { it in 'a'..'z' || it in 'A'..'Z' } else ""
+        before = before.dropLast(tail.length)
+        val read = addChars(tail + inserted, before, all.substring(range.max), style)
+        if (read == null || all.length - inserted.length - tail.length + read.length > Typing.MAX_LENGTH) {
+            buffer.revertAllChanges()
+            return null
+        }
+        if (read != tail + inserted) {
+            buffer.replace(before.length, range.max, read)
+            buffer.selection = TextRange(before.length + read.length)
+        }
+        put = read.removePrefix(tail) + put
+    }
+    return put
 }
 
-private val ALLOWED = setOf(
-    Sym.POINT, Sym.EXP, Sym.PLUS, Sym.MINUS, Sym.TIMES, Sym.DIVIDE, Sym.POWER, Sym.SQRT, Sym.PI, Sym.E,
-    Sym.FACT, Sym.PERCENT, Sym.SQUARE, Sym.OPEN, Sym.CLOSE
-) + "sincotalgxp⁻¹".toSet()
+/** [moreChars], put between [before] and [after], in the app's form; null when a character cannot be read. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#addChars
+// not ported: mUnprocessedChars (platform: the field keeps letters), explicit (platform: paste is longer), switchToInput (in app/src/main/java/com/yaz/calculator/feature/calc/CalcViewModel.kt#switchToInput), groupingSeparator (in app/src/main/java/com/yaz/calculator/engine/Format.kt#read), addExponent (platform: E stays written)
+private fun addChars(moreChars: String, before: String, after: String, style: NumberStyle): String? {
+    val chars = style.read(moreChars)
+    var current = 0
+    val len = chars.length
+    val out = StringBuilder()
+    while (current < len) {
+        val c = chars[current]
+        if (Character.isSpaceChar(c) || c.isWhitespace()) {
+            ++current
+            continue
+        }
+        val f = funForString(chars, current)
+        if (f != null) {
+            out.append(f)
+            current = chars.indexOf(Sym.OPEN, current) + 1
+            continue
+        }
+        val rest = chars.substring(current)
+        // p typed, then i: the π is already there.
+        if (c == 'i' && current == 0 && before.endsWith(Sym.PI)) {
+            ++current
+            continue
+        }
+        if (rest.startsWith("pi")) {
+            out.append(Sym.PI)
+            current += 2
+            continue
+        }
+        // A name not finished keeps its letters: "=" then says it is no expression.
+        if (rest.all { it in 'a'..'z' || it in 'A'..'Z' } && NAMES.keys.any { it.startsWith(rest) }) {
+            out.append(rest)
+            break
+        }
+        val k = keyForChar(c, out.lastOrNull() ?: before.lastOrNull()) ?: return null
+        out.append(k)
+        ++current
+    }
+    // Refuse to concatenate pasted content to a trailing constant.
+    val first = out.firstOrNull()
+    val last = before.lastOrNull()
+    if (first != null && last != null && (first.isDigit() || first == Sym.POINT) &&
+        (Sym.isRef(last) || moreChars.length > 1 && (last.isDigit() || last == Sym.POINT))
+    ) out.insert(0, Sym.TIMES)
+    if (out.lastOrNull()?.isDigit() == true && after.firstOrNull()?.let(Sym::isRef) == true) out.append(Sym.TIMES)
+    return out.toString()
+}
+
+/** The key a character stands for. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/KeyMaps.java#keyForChar
+// not ported: mDecimalPt, mPiChar (in app/src/main/java/com/yaz/calculator/engine/Format.kt#read)
+private fun keyForChar(c: Char, previous: Char?): Char? {
+    if (Character.isDigit(c)) return c
+    return when (c) {
+        Sym.POINT, Sym.ARG, Sym.MINUS, Sym.PLUS, Sym.TIMES, Sym.DIVIDE, Sym.PI -> c
+        Sym.POWER, Sym.FACT, Sym.PERCENT, Sym.OPEN, Sym.CLOSE, Sym.SQRT, Sym.SQUARE -> c
+        // E after a number is its power of ten.
+        'e' -> Sym.E
+        'E' -> if (previous != null && (previous.isDigit() || previous == Sym.POINT)) Sym.EXP else Sym.E
+        'p', 'P' -> Sym.PI
+        'x' -> c
+        else -> if (Sym.isRef(c)) c else null
+    }
+}
+
+/** The name starting at [pos] and ending with the next "(", in the app's form; null if there is none. */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/KeyMaps.java#funForString
+// not ported: validateMaps (platform: names not localized)
+private fun funForString(s: String, pos: Int): String? {
+    val parenPos = s.indexOf(Sym.OPEN, pos)
+    if (parenPos != -1) {
+        val funString = s.substring(pos, parenPos)
+        return NAMES[funString]
+    }
+    return null
+}
+
+/** The names read, with what each writes: the app's own, and those of ExactCalculator and of keyboards. */
+private val NAMES: Map<String, String> = Sym.FUNCTIONS.associate { it.dropLast(1) to it } + mapOf(
+    "sqrt" to "${Sym.SQRT}${Sym.OPEN}",
+    "asin" to "sin⁻¹(", "acos" to "cos⁻¹(", "atan" to "tan⁻¹(",
+    "arcsin" to "sin⁻¹(", "arccos" to "cos⁻¹(", "arctan" to "tan⁻¹("
+)
 
 /** Copying from the expression gives its digits as the user reads them, never the app's private characters. */
 private class SpelledClipboard(private val base: Clipboard, private val spell: (CharSequence) -> String) : Clipboard {

@@ -94,6 +94,11 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val delete = SwipeAction(AppIcons.Delete, "Delete", danger = true) { feelIt(haptics, vm.deleteEntry(entry)) }
+    // A line in view works out the stored results its expression holds, again if the file opened late.
+    val data by vm.entries.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(entry.expression, data.stored.size) {
+        entry.expression.filter(com.yaz.calculator.engine.Sym::isRef).forEach(vm::showLater)
+    }
     SwipeRow(start = delete, end = delete, modifier = Modifier.fillMaxWidth().then(menu.tracker)) {
         ZoneSurface(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth().sink(0.97f)) {
             Column(Modifier.padding(vertical = 6.dp)) {

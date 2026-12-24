@@ -104,6 +104,8 @@ import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
 import kotlinx.coroutines.flow.combine
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.horizontalScroll
@@ -149,7 +151,18 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
     val rates: Rates = koinInject()
     val sheets by store.sheets.collectAsState()
     val sheet = sheets.firstOrNull { it.id == id }
+    val loaded by store.loaded.collectAsState()
+    // The editor is composed only once the sheet is read, and stays while the page leaves.
+    var there by remember(id) { mutableStateOf(false) }
+    if (loaded && sheet != null) there = true
+    if (!there) {
+        // Read, and no such sheet: back to the list.
+        if (loaded) LaunchedEffect(id) { onBack() }
+        return
+    }
     val state = remember(id) { TextFieldState(sheet?.text.orEmpty()) }
+    // What was typed in the last moments goes too when the app or the page is left.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { store.write(id, state.text.toString()) }
     var results by remember { mutableStateOf<List<Shown?>>(emptyList()) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -196,7 +209,12 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (state.text.isEmpty()) runCatching { focus.requestFocus() } }
-    DisposableEffect(id) { onDispose { store.dropIfEmpty(id) } }
+    DisposableEffect(id) {
+        onDispose {
+            store.write(id, state.text.toString())
+            store.dropIfEmpty(id)
+        }
+    }
 
     val pageScroll = rememberScrollState()
     FloatingFrame(

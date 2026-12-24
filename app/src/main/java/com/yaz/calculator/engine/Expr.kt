@@ -89,11 +89,15 @@ class Calc(
         return Parser(tokens, end, degrees).parse()
     }
 
-    /** Whether [text] is worth a result under it: more than a number on its own. */
+    /**
+     * Whether [text] is worth working out: more than a number on its own, or
+     * no expression at all, which "=" then says. No stored result is computed.
+     */
     fun interesting(text: CharSequence): Boolean {
         if (Sym.CALCULUS.any { text.contains(it) }) return true
-        val tokens = runCatching { tokens(text) }.getOrNull() ?: return false
+        val tokens = runCatching { Calc({ UnifiedReal.ZERO }, variable).tokens(text) }.getOrNull() ?: return true
         val end = significantEnd(tokens)
+        if (end == 0) return text.isNotBlank()
         var first = 0
         if (end > 0 && (tokens[0] as? Op)?.c == Sym.MINUS) first = 1
         for (i in first until end) {

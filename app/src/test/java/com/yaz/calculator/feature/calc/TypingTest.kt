@@ -1,6 +1,8 @@
 package com.yaz.calculator.feature.calc
 
 import androidx.compose.foundation.text.input.TextFieldState
+import com.yaz.calculator.engine.Calc
+import com.yaz.calculator.engine.Format
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -34,6 +36,14 @@ class TypingTest {
     @Test
     fun aFunctionGoesWhole() {
         assertEquals("2", typed({ it.digit('2') }, { it.piece("sin(") }, { it.backspace() }))
+    }
+
+    // A JUnit 4 test as its guide writes it: https://github.com/junit-team/junit4/wiki/Getting-started
+    @Test
+    fun aNegativeValueInAnEmptyFieldIsSquaredWhole() {
+        val text = typed({ it.append("−3") }, { it.suffix('²') })
+        assertEquals("(−3)²", text)
+        assertEquals("9", Format.write(Calc().evaluate(text, false), 12).text)
     }
 
     @Test

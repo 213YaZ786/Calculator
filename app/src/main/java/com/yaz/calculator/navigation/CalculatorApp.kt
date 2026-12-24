@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -112,6 +113,8 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
             Asked.Convert -> mode = Mode.CONVERT
             Asked.NewSheet -> {
                 mode = Mode.SHEETS
+                // With the app closed: the sheet is made once the others are read.
+                sheets.loaded.first { it }
                 nav.navigate(Routes.sheet(sheets.create().id))
             }
             null -> Unit
@@ -176,7 +179,7 @@ private fun MainScreen(nav: NavHostController, style: NumberStyle, mode: Mode, o
                             })
                         }
                     },
-                    center = { ModeSwitch(mode) { historyOpen = false; onMode(it) } },
+                    center = { ModeSwitch(mode) { historyOpen = false; calc.cancelIfEvaluating(); onMode(it) } },
                     trailing = { FloatingAction(AppIcons.Settings, "Settings", onClick = { nav.navigate(Routes.SETTINGS) }) }
                 )
             }

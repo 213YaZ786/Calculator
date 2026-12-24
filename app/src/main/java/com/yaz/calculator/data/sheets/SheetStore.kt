@@ -1,20 +1,18 @@
 package com.yaz.calculator.data.sheets
 
-import android.content.Context
-import com.yaz.calculator.core.common.writeBytesAtomically
-import com.yaz.calculator.core.security.Vault
-import java.io.File
+import android.util.Log
+import androidx.datastore.core.DataStore
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 @Serializable
 data class Sheet(val id: String, val text: String, val updated: Long) {
@@ -23,21 +21,29 @@ data class Sheet(val id: String, val text: String, val updated: Long) {
 }
 
 /** The sheets, newest first, in one file sealed by the Keystore (Vault). */
-class SheetStore(context: Context, private val scope: CoroutineScope) {
+class SheetStore(private val userPreferences: DataStore<List<Sheet>>, private val scope: CoroutineScope) {
 
-    private val file = File(context.filesDir, "sheets.bin")
-    private val json = Json { ignoreUnknownKeys = true }
     private val _sheets = MutableStateFlow<List<Sheet>>(emptyList())
     val sheets: StateFlow<List<Sheet>> = _sheets.asStateFlow()
+
+    /** The first read is over, whatever it gave. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    /** The file was read: only then is it written. */
+    private var readable = false
     private var pending: Job? = null
 
     init {
-        scope.launch(Dispatchers.IO) {
-            val read = runCatching {
-                if (!file.exists()) return@runCatching null
-                Vault.open(file.readBytes(), LABEL)?.let { json.decodeFromString<List<Sheet>>(it.decodeToString()) }
-            }.getOrNull()
-            if (read != null) _sheets.value = read
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#userData
+        scope.launch {
+            try {
+                _sheets.value = userPreferences.data.first()
+                readable = true
+            } catch (ioException: IOException) {
+                Log.e("SheetStore", "Failed to read user preferences", ioException)
+            }
+            _loaded.value = true
         }
     }
 
@@ -85,13 +91,15 @@ class SheetStore(context: Context, private val scope: CoroutineScope) {
         if (next === _sheets.value) return
         _sheets.value = next
         pending?.cancel()
-        pending = scope.launch(Dispatchers.IO) {
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#setTopicIdFollowed
+        pending = scope.launch {
             delay(500)
-            runCatching { file.writeBytesAtomically(Vault.seal(json.encodeToString(_sheets.value).encodeToByteArray(), LABEL)) }
+            if (!readable) return@launch
+            try {
+                userPreferences.updateData { _sheets.value }
+            } catch (ioException: IOException) {
+                Log.e("SheetStore", "Failed to update user preferences", ioException)
+            }
         }
-    }
-
-    private companion object {
-        const val LABEL = "sheets"
     }
 }

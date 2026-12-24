@@ -1,20 +1,18 @@
 package com.yaz.calculator.data.history
 
-import android.content.Context
-import com.yaz.calculator.core.common.writeBytesAtomically
-import com.yaz.calculator.core.security.Vault
+import android.util.Log
+import androidx.datastore.core.DataStore
 import com.yaz.calculator.engine.Sym
-import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * A result kept for its exact value: the expression that gave it and the
@@ -43,23 +41,26 @@ data class LedgerData(
  * the expression left on screen. One file sealed by the Keystore (Vault),
  * written a moment after each change, off the main thread.
  */
-class Ledger(context: Context, private val scope: CoroutineScope) {
+class Ledger(private val userPreferences: DataStore<LedgerData>, private val scope: CoroutineScope) {
 
-    private val file = File(context.filesDir, "ledger.bin")
-    private val json = Json { ignoreUnknownKeys = true }
     private val _data = MutableStateFlow(LedgerData())
     val data: StateFlow<LedgerData> = _data.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    /** The file was read: only then is it written. */
+    private var readable = false
     private var pending: Job? = null
 
     init {
-        scope.launch(Dispatchers.IO) {
-            val read = runCatching {
-                if (!file.exists()) return@runCatching null
-                Vault.open(file.readBytes(), LABEL)?.let { json.decodeFromString<LedgerData>(it.decodeToString()) }
-            }.getOrNull()
-            if (read != null) _data.value = read
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#userData
+        scope.launch {
+            try {
+                _data.value = userPreferences.data.first()
+                readable = true
+            } catch (ioException: IOException) {
+                Log.e("Ledger", "Failed to read user preferences", ioException)
+            }
             _loaded.value = true
         }
     }
@@ -67,14 +68,16 @@ class Ledger(context: Context, private val scope: CoroutineScope) {
     fun update(change: (LedgerData) -> LedgerData) {
         _data.value = change(_data.value)
         pending?.cancel()
-        pending = scope.launch(Dispatchers.IO) {
+        // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#setTopicIdFollowed
+        pending = scope.launch {
             delay(400)
-            write(_data.value)
+            if (!readable) return@launch
+            try {
+                userPreferences.updateData { compact(_data.value) }
+            } catch (ioException: IOException) {
+                Log.e("Ledger", "Failed to update user preferences", ioException)
+            }
         }
-    }
-
-    private fun write(data: LedgerData) {
-        runCatching { file.writeBytesAtomically(Vault.seal(json.encodeToString(compact(data)).encodeToByteArray(), LABEL)) }
     }
 
     /** A new character for [stored], the lowest one free. */
@@ -90,7 +93,6 @@ class Ledger(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
-        private const val LABEL = "ledger"
         private const val FIRST = 0xE000
         private const val LAST = 0xF8FF
         /** Past this many lines, the oldest leave the history. */

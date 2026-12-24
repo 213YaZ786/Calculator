@@ -195,7 +195,7 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
                         InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
                             BasicTextField(
                                 state = vm.input,
-                                inputTransformation = remember(style) { InputTransformation { cleanIn(this, style) } },
+                                inputTransformation = remember(style) { InputTransformation { if (cleanIn(this, style) == null) haptics.reject() } },
                                 outputTransformation = remember(style) { OutputTransformation { showIn(this, style) { "" } } },
                                 lineLimits = TextFieldLineLimits.SingleLine,
                                 textStyle = TextStyle(fontSize = size, textAlign = TextAlign.End, color = colors.onSurface, fontWeight = FontWeight.Light),

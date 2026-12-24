@@ -87,11 +87,15 @@ class AdvancedViewModel(private val store: AdvancedStore, private val settings: 
     init {
         viewModelScope.launch {
             store.loaded.first { it }
-            store.data.value.functions.forEachIndexed { i, f -> fields[i].setTextAndPlaceCursorAtEnd(f.expression) }
+            // What was typed before the read stays; the file fills the rest.
+            store.data.value.functions.forEachIndexed { i, f -> if (fields[i].text.isEmpty()) fields[i].setTextAndPlaceCursorAtEnd(f.expression) }
             val d = store.data.value
-            rows = (0 until maxOf(d.l1.size, d.l2.size)).map { i ->
-                TextFieldState(d.l1.getOrElse(i) { "" }) to TextFieldState(d.l2.getOrElse(i) { "" })
+            val typed = rows.map { it.first.text.toString() to it.second.text.toString() }
+            rows = (0 until maxOf(d.l1.size, d.l2.size, typed.size - 1)).map { i ->
+                TextFieldState(typed.getOrNull(i)?.first.orEmpty().ifEmpty { d.l1.getOrElse(i) { "" } }) to
+                    TextFieldState(typed.getOrNull(i)?.second.orEmpty().ifEmpty { d.l2.getOrElse(i) { "" } })
             } + (TextFieldState() to TextFieldState())
+            statsChanged()
             fields.forEachIndexed { i, field ->
                 launch {
                     snapshotFlow { field.text.toString() }.collect { text ->
@@ -121,6 +125,8 @@ class AdvancedViewModel(private val store: AdvancedStore, private val settings: 
     fun statsChanged() {
         val last = rows.last()
         if (last.first.text.isNotEmpty() || last.second.text.isNotEmpty()) rows = rows + (TextFieldState() to TextFieldState())
+        // Before the read the lists are not the whole ones: they are saved once merged.
+        if (!store.loaded.value) return
         store.update { d -> d.copy(l1 = rows.map { it.first.text.toString() }.dropLastWhile { it.isEmpty() }, l2 = rows.map { it.second.text.toString() }.dropLastWhile { it.isEmpty() }) }
     }
 

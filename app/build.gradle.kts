@@ -83,6 +83,28 @@ android {
         buildConfig = true
     }
 
+    // The view model's tests run on the JVM with Robolectric, as Contacts' app/build.gradle.kts (testOptions).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                // https://robolectric.org/getting-started/
+                it.jvmArgs(
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED",
+                    "--add-opens=java.base/java.io=ALL-UNNAMED",
+                    "--add-opens=java.base/java.net=ALL-UNNAMED",
+                    "--add-opens=java.base/java.security=ALL-UNNAMED",
+                    "--add-opens=java.base/java.text=ALL-UNNAMED",
+                    "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",
+                    "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+                    "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED"
+                )
+            }
+        }
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
@@ -118,9 +140,13 @@ dependencies {
     // Numerical analysis for the advanced mode (roots, extrema, integrals), Apache 2.0, pure Java.
     implementation("org.hipparchus:hipparchus-core:4.0.3")
     implementation("org.hipparchus:hipparchus-optim:4.0.3")
+    // The three sealed stores, Apache 2.0; its native counter is only for several processes.
+    implementation("androidx.datastore:datastore-core:1.3.0")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 // The computer algebra system: Giac (GPL-3.0, Bernard Parisse), from

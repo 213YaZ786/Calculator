@@ -1,5 +1,6 @@
 package com.yaz.calculator.feature.calc
 
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
@@ -87,6 +88,8 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     private val values = ConcurrentHashMap<Char, UnifiedReal>()
     private val calc = Calc(ref = ::valueOf)
     private var liveJob: Job? = null
+    /** The work of "=", kept to be cancelled. */
+    private var evaluating: Job? = null
     private var restoring = true
 
     init {
@@ -108,23 +111,44 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
 
     private val typing = Typing(text)
 
-    fun digit(d: Char): Feel { startOver(); return typing.digit(d) }
+    /** A key, AC, a paste or a mode change while "=" works: it stops. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#cancelIfEvaluating
+    // not ported: quiet (platform: no error toast)
+    fun cancelIfEvaluating(): Boolean {
+        if (evaluating?.isActive == true) {
+            evaluating?.cancel()
+            return true
+        } else {
+            return false
+        }
+    }
 
-    fun point(): Feel { startOver(); return typing.point() }
+    fun digit(d: Char): Feel { cancelIfEvaluating(); startOver(); return typing.digit(d) }
 
-    fun operator(op: Char): Feel { goOn(); return typing.operator(op) }
+    fun point(): Feel { cancelIfEvaluating(); startOver(); return typing.point() }
 
-    fun suffix(c: Char): Feel { goOn(); return typing.suffix(c) }
+    fun operator(op: Char): Feel { cancelIfEvaluating(); switchToInput(op); return typing.operator(op) }
+
+    fun suffix(c: Char): Feel { cancelIfEvaluating(); switchToInput(c); return typing.suffix(c) }
 
     fun parenthesis(): Feel {
+        cancelIfEvaluating()
         // A result has no parenthesis left open: one after it starts a new calculation.
         startOver()
         return typing.parenthesis()
     }
 
-    fun piece(piece: String): Feel { startOver(); return typing.piece(piece) }
+    fun piece(piece: String): Feel {
+        // "!" picked in the MATH menu is the key's suffix.
+        if (piece == Sym.FACT.toString()) return suffix(Sym.FACT)
+        cancelIfEvaluating()
+        startOver()
+        return typing.piece(piece)
+    }
 
     fun backspace(): Feel {
+        // As ExactCalculator's onDelete: while it works, Delete only stops it.
+        if (cancelIfEvaluating()) return Feel.TICK
         error = null
         if (evaluated) { evaluated = false; previous = null; exactForm = null }
         return typing.backspace()
@@ -149,6 +173,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         private set
 
     fun clearWithReveal(from: androidx.compose.ui.geometry.Offset, sparkle: Boolean = false): Feel {
+        cancelIfEvaluating()
         if (text.text.isEmpty() && previous == null && error == null) return Feel.REJECT
         clearFrom = from
         sparkles = sparkle
@@ -168,6 +193,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     var advancedPlayed = 0
 
     fun toggleAdvanced(): Feel {
+        cancelIfEvaluating()
         advanced = !advanced
         if (advanced) advancedOpenings++
         return Feel.DONE
@@ -192,6 +218,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     private var progDone = false
 
     fun toggleProgrammer(): Feel {
+        cancelIfEvaluating()
         programmer = !programmer
         return Feel.TICK
     }
@@ -262,6 +289,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         private set
 
     fun clear(): Feel {
+        cancelIfEvaluating()
         snapshot().takeIf { it.text.isNotEmpty() || it.previous != null || it.error != null }?.let {
             cleared = it
             offer = Offer.UNDO
@@ -273,6 +301,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
 
     /** Puts back what the last clear took away, or clears it again. */
     fun undoOrRedo(): Feel {
+        cancelIfEvaluating()
         val screen = cleared ?: return Feel.REJECT
         when (offer) {
             Offer.UNDO -> { restore(screen); offer = Offer.REDO }
@@ -311,17 +340,20 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     }
 
     fun toggleDegrees() {
+        cancelIfEvaluating()
         settings.update { it.copy(degrees = !it.degrees) }
         onChanged()
     }
 
     fun equals(): Feel {
         val expression = text.text.toString()
-        if (expression.isBlank() || evaluated) return Feel.REJECT
+        // A number on its own stays as it is (ExactCalculator's onEquals).
+        if (evaluating?.isActive == true || expression.isBlank() || evaluated || !calc.interesting(expression)) return Feel.REJECT
         val deg = degrees
-        viewModelScope.launch {
+        evaluating = viewModelScope.launch {
             val outcome = compute(EQUALS_MS) {
                 val value = calc.evaluate(expression, deg)
+                if (isTooBig(value, required = true)) throw CalcException(CalcError.TOO_LARGE)
                 Outcome.Value(value, Format.write(value, room))
             }
             when (outcome) {
@@ -335,7 +367,23 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         return Feel.DONE
     }
 
+    /** Is a computed result too big for decimal conversion? */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#isTooBig
+    private fun isTooBig(res: UnifiedReal, required: Boolean, longTimeout: Boolean = false): Boolean {
+        val maxBits = if (required) getMaxResultBits(longTimeout) else QUICK_MAX_RESULT_BITS
+        return res.approxWholeNumberBitsGreaterThan(maxBits)
+    }
+
+    /** Evaluator's getMaxResultBits: longer results are assumed to time out. */
+    private fun getMaxResultBits(longTimeout: Boolean): Int = if (longTimeout) 700000 else 240000
+
     private suspend fun settle(expression: String, deg: Boolean, value: UnifiedReal, written: Written) {
+        // A numerical result (nDeriv, fnInt, fMin, fMax) has no exact form to show. Worked out
+        // first: nothing is kept of a calculation cancelled meanwhile.
+        val numerical = NUMERICAL.any { expression.contains(it) }
+        val form = if (numerical) null else compute(LIVE_MS) {
+            Outcome.Value(value, Written(nice(value, written), exact = true, more = false))
+        }.let { (it as? Outcome.Value)?.written?.text?.takeIf(String::isNotEmpty) }
         val result = if (written.exact) {
             written.text
         } else {
@@ -350,11 +398,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
                 d.copy(entries = (d.entries + entry).takeLast(Ledger.MAX_ENTRIES))
             }
         }
-        // A numerical result (nDeriv, fnInt, fMin, fMax) has no exact form to show.
-        val numerical = NUMERICAL.any { expression.contains(it) }
-        exactForm = if (numerical) null else compute(LIVE_MS) {
-            Outcome.Value(value, Written(nice(value, written), exact = true, more = false))
-        }.let { (it as? Outcome.Value)?.written?.text?.takeIf(String::isNotEmpty) }
+        exactForm = form
         extra = 0
         previous = expression
         live = null
@@ -436,10 +480,11 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     }
 
     fun memoryRecall(): Feel {
+        cancelIfEvaluating()
         val kept = memory ?: return Feel.REJECT
         val c = ledger.store(Stored(kept, degrees))
         startOver()
-        typing.insert(c.toString())
+        typing.append(c.toString())
         showLater(c)
         return Feel.TICK
     }
@@ -465,14 +510,16 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
 
     /** A past result, taken into the expression where the cursor is. */
     fun takeResult(entry: Entry): Feel {
+        cancelIfEvaluating()
         startOver()
-        typing.insert(entry.result)
+        typing.append(entry.result)
         entry.result.filter(Sym::isRef).forEach(::showLater)
         return Feel.TICK
     }
 
     /** A past expression, written again in place of the one on screen. */
     fun takeExpression(entry: Entry): Feel {
+        cancelIfEvaluating()
         evaluated = false
         previous = null
         error = null
@@ -500,9 +547,9 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         return live?.removeSuffix("…")
     }
 
-    /** The expression with each stored result written out, for the clipboard. */
+    /** The expression with each stored result written out, "…" until it is worked out. */
     fun spelled(t: CharSequence): String =
-        t.map { c -> if (Sym.isRef(c)) shown[c]?.removeSuffix("…") ?: "" else c.toString() }.joinToString("")
+        t.map { c -> if (Sym.isRef(c)) shown[c]?.removeSuffix("…")?.ifEmpty { null } ?: "…" else c.toString() }.joinToString("")
 
     // ---------- inside ----------
 
@@ -514,7 +561,7 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         return value
     }
 
-    private fun showLater(c: Char) {
+    fun showLater(c: Char) {
         if (shown[c] != null) return
         shown[c] = "…"
         viewModelScope.launch {
@@ -546,8 +593,10 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
             delay(40)
             val outcome = compute(LIVE_MS) {
                 val v = calc.evaluate(expression, deg)
+                if (isTooBig(v, required = false)) throw CalcException(CalcError.TOO_LARGE)
                 Outcome.Value(v, Format.write(v, room))
             }
+            // Under the expression a failure shows nothing; "=" says why.
             live = (outcome as? Outcome.Value)?.written?.let { it.text + if (it.more) "…" else "" }
         }
     }
@@ -562,19 +611,47 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
         text.setTextAndPlaceCursorAtEnd("")
     }
 
-    /** An operator after a result: the calculation goes on from it. */
-    private fun goOn() {
+    /** A binary operator or a suffix after a result: the calculation goes on from it, else it is cleared. */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#switchToInput
+    // not ported: announceClearedForAccessibility (platform: Compose announces it)
+    // From the hardware keyboard or a paste, [buffer] holds what was put in ([inserted], "" for
+    // a deletion): the field is being edited, so it is changed there, as addChars does.
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    fun switchToInput(id: Char?, buffer: TextFieldBuffer? = null, inserted: String = "") {
         error = null
         if (!evaluated) return
+        // No key at all is Backspace: it edits the result.
+        val isBinary = id != null && id in Sym.BINARY
+        val isSuffix = id == Sym.FACT || id == Sym.PERCENT || id == Sym.SQUARE || id == Sym.CLOSE
+        val kept = if (id != null && (isBinary || isSuffix)) {
+            collapse(buffer?.originalText?.toString() ?: text.text.toString(), id)
+        } else {
+            ""
+        }
+        if (buffer == null) {
+            text.setTextAndPlaceCursorAtEnd(kept)
+        } else if (id != null) {
+            buffer.replace(0, buffer.length, kept + inserted)
+            buffer.selection = TextRange(buffer.length)
+        }
         evaluated = false
         previous = null
         exactForm = null
-        text.edit { selection = TextRange(length) }
+    }
+
+    /** The result as one value of the new expression: −3 then ² is (−3)². */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#collapse
+    // not ported: longTimeout, mChangedValue, mHasTrigFuncs (platform: the field recomputes)
+    private fun collapse(abbrvExpr: String, key: Char): String {
+        val binds = key == Sym.POWER || key == Sym.SQUARE || key == Sym.FACT
+        return if (binds && abbrvExpr.startsWith(Sym.MINUS)) "${Sym.OPEN}$abbrvExpr${Sym.CLOSE}" else abbrvExpr
     }
 
     private companion object {
         val PLAIN_FRACTION = Regex("${Sym.MINUS}?\\d+/\\d+")
         val FRACTION_TIMES =Regex("\\((${Sym.MINUS}?\\d+)/(\\d+)\\)(.+)")
+        /** Evaluator's bound for unrequested results. */
+        const val QUICK_MAX_RESULT_BITS = 150000
         const val LIVE_MS = 1_500L
         const val EQUALS_MS = 10_000L
         const val MAX_EXTRA = 3_000

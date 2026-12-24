@@ -4,7 +4,12 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.util.Log
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -24,6 +29,8 @@ object Vault {
     private const val ALIAS = "calculator-vault-1"
     private const val IV = 12
     private const val TAG_BITS = 128
+    private const val TAG = "Vault"
+    private const val MAX_WAIT_TIME_MILLISECONDS_BEFORE_RETRY = 100
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -58,11 +65,38 @@ object Vault {
     }
 
     /** The plain bytes, or null when they were changed, moved or sealed by another key. */
-    fun open(sealed: ByteArray, label: String): ByteArray? = runCatching {
-        require(sealed.size > IV)
+    fun open(sealed: ByteArray, label: String): ByteArray? = runCatching { decrypt(sealed, label) }.getOrNull()
+
+    /** As [open], but says why: AEADBadTagException when the bytes are wrong, another error when the Keystore did not answer. */
+    // https://raw.githubusercontent.com/tink-crypto/tink-java/main/src/main/java/com/google/crypto/tink/integration/android/AndroidKeystoreAesGcm.java#decrypt
+    fun decrypt(ciphertext: ByteArray, associatedData: String): ByteArray =
+        try {
+            keystoreDecrypt(ciphertext, associatedData)
+        } catch (ex: BadPaddingException) {
+            // The ciphertext is invalid: no point in retrying.
+            throw ex
+        } catch (ex: Exception) {
+            if (ex !is ProviderException && ex !is GeneralSecurityException) throw ex
+            Log.w(TAG, "encountered a potentially transient KeyStore error, will wait and retry", ex)
+            sleepRandomAmount()
+            keystoreDecrypt(ciphertext, associatedData)
+        }
+
+    private fun keystoreDecrypt(ciphertext: ByteArray, associatedData: String): ByteArray {
+        if (ciphertext.size < IV + TAG_BITS / 8) throw AEADBadTagException("ciphertext too short")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV))
-        cipher.updateAAD(label.toByteArray())
-        cipher.doFinal(sealed, IV, sealed.size - IV)
-    }.getOrNull()
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, ciphertext, 0, IV))
+        cipher.updateAAD(associatedData.toByteArray())
+        return cipher.doFinal(ciphertext, IV, ciphertext.size - IV)
+    }
+
+    // https://raw.githubusercontent.com/tink-crypto/tink-java/main/src/main/java/com/google/crypto/tink/integration/android/AndroidKeystoreAesGcm.java#sleepRandomAmount
+    private fun sleepRandomAmount() {
+        val waitTimeMillis = (Math.random() * MAX_WAIT_TIME_MILLISECONDS_BEFORE_RETRY).toInt()
+        try {
+            Thread.sleep(waitTimeMillis.toLong())
+        } catch (_: InterruptedException) {
+            // Ignored.
+        }
+    }
 }

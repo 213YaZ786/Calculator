@@ -68,6 +68,8 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
     val inset = LocalReadableInset.current
     var deleted by remember { mutableStateOf<Pair<com.yaz.calculator.data.sheets.Sheet, Int>?>(null) }
     var renaming by remember { mutableStateOf<com.yaz.calculator.data.sheets.Sheet?>(null) }
+    val loaded by store.loaded.collectAsState()
+    if (!loaded) return
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         state = grid,

@@ -149,11 +149,24 @@ class NumberStyle(
     /** What someone typed or pasted in their own way, in the app's form: 1 234,5 is 1234.5 here. */
     fun read(text: CharSequence): String {
         val out = StringBuilder(text.length)
+        // A grouping mark is dropped only where it cuts a whole group, 3 by 3 or as in 12,34,567.
+        val groupingOffsets = HashSet<Int>()
+        var segment = 0
+        while (segment < text.length) {
+            if (!text[segment].isDigit()) {
+                segment++
+                continue
+            }
+            (match(text, segment, grouping2 = 3) ?: match(text, segment, grouping2 = 2))?.let { groupingOffsets += it }
+            // The whole number is judged once, whatever the answer.
+            while (segment < text.length && (text[segment].isDigit() ||
+                    (text[segment] == point || groupingUniSet(text[segment]) != null) && text.getOrNull(segment + 1)?.isDigit() == true)
+            ) segment++
+        }
         for ((i, c) in text.withIndex()) {
-            val betweenDigits = i > 0 && i + 1 < text.length && text[i - 1].isDigit() && text[i + 1].isDigit()
             when {
                 c == point -> out.append(Sym.POINT)
-                betweenDigits && (c == localGroup || c == ' ' || c == '\u00A0' || c == '\u202F' || c == '\'' || c == '’') -> Unit
+                i in groupingOffsets -> Unit
                 c == ';' -> out.append(Sym.ARG)
                 c == '.' || c == ',' || c == '٫' -> out.append(Sym.POINT)
                 c == '-' || c == '–' -> out.append(Sym.MINUS)
@@ -164,6 +177,91 @@ class NumberStyle(
             }
         }
         return out.toString()
+    }
+
+    /** ICU's strict parse of the number at [initialOffset]: where its grouping marks are, null when refused. */
+    // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/number/parse/DecimalMatcher.java#match
+    private fun match(segment: CharSequence, initialOffset: Int, grouping2: Int): List<Int>? {
+        val groupingOffsets = ArrayList<Int>()
+        var offset = initialOffset
+        var actualGroupingString: Char? = null
+        var actualDecimalString: Char? = null
+        var currGroupOffset = initialOffset
+        var currGroupSepType = 0
+        var currGroupCount = 0
+        var prevGroupSepType = -1
+        var prevGroupCount = -1
+        while (offset < segment.length) {
+            val cp = segment[offset]
+            if (cp.isDigit()) {
+                offset++
+                currGroupCount++
+                continue
+            }
+            val isDecimal = actualDecimalString == null && cp == point
+            val groupingString = groupingUniSet(cp)
+            val isGrouping = groupingString != null &&
+                (groupingString == actualGroupingString || actualGroupingString == null && actualDecimalString == null)
+            if (!isDecimal && !isGrouping) break
+            // Fraction grouping.
+            if (currGroupSepType == 2 && isGrouping) break
+            val prevValidSecondary = validateGroup(prevGroupSepType, prevGroupCount, false, grouping2)
+            val currValidPrimary = validateGroup(currGroupSepType, currGroupCount, true, grouping2)
+            if (!prevValidSecondary || (isDecimal && !currValidPrimary)) {
+                if (isGrouping && currGroupCount == 0) break
+                return null
+            } else if (currGroupCount == 0 && currGroupSepType == 1) {
+                break
+            }
+            prevGroupCount = currGroupCount
+            prevGroupSepType = if (isDecimal) -1 else currGroupSepType
+            if (currGroupCount != 0) currGroupOffset = offset
+            currGroupSepType = if (isGrouping) 1 else 2
+            currGroupCount = 0
+            if (isGrouping) {
+                actualGroupingString = groupingString
+                groupingOffsets += offset
+            } else {
+                actualDecimalString = cp
+            }
+            offset++
+        }
+        // A trailing grouping separator is backed up over.
+        if (currGroupSepType != 2 && currGroupCount == 0) {
+            groupingOffsets.remove(currGroupOffset)
+            currGroupSepType = prevGroupSepType
+            currGroupCount = prevGroupCount
+            prevGroupSepType = 0
+            prevGroupCount = 1
+        }
+        val prevValidSecondary = validateGroup(prevGroupSepType, prevGroupCount, false, grouping2)
+        val currValidPrimary = validateGroup(currGroupSepType, currGroupCount, true, grouping2)
+        if (currGroupSepType != 2 && (!prevValidSecondary || !currValidPrimary)) return null
+        return groupingOffsets
+    }
+
+    // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/number/parse/DecimalMatcher.java#validateGroup
+    private fun validateGroup(sepType: Int, count: Int, isPrimary: Boolean, grouping2: Int): Boolean {
+        val grouping1 = 3
+        return when (sepType) {
+            // No such group.
+            -1 -> true
+            // First group.
+            0 -> isPrimary || count != 0 && count <= grouping2
+            // Middle group.
+            1 -> if (isPrimary) count == grouping1 else count == grouping2
+            // After the decimal separator.
+            else -> true
+        }
+    }
+
+    /** The separator [cp] stands for: any space as one, either apostrophe as one. */
+    private fun groupingUniSet(cp: Char): Char? = when (cp) {
+        point -> null
+        ' ', '\u00A0', '\u202F' -> ' '
+        '\'', '’' -> '\''
+        localGroup -> cp
+        else -> null
     }
 
     companion object {

@@ -45,6 +45,26 @@ class FormatTest {
         assertEquals(10 + 20 - 2, w.text.substringAfter('.').length)
     }
 
+    // A JUnit 4 test as its guide writes it: https://github.com/junit-team/junit4/wiki/Getting-started
+    @Test
+    fun aGroupingMarkGoesOnlyWhenItCutsAWholeGroup() {
+        val en = NumberStyle.of(Locale.US, true)
+        val de = NumberStyle.of(Locale.GERMANY, true)
+        val fr = NumberStyle.of(Locale.FRANCE, true)
+        val hi = NumberStyle.of(Locale("hi", "IN"), true)
+        assertEquals("12.50", en.read("12,50"))
+        assertEquals("1.5", de.read("1.5"))
+        assertEquals("1234.5", en.read("1,234.5"))
+        assertEquals("1234.5", de.read("1.234,5"))
+        assertEquals("1234.5", fr.read("1 234,5"))
+        assertEquals("1234567", hi.read("12,34,567"))
+        assertEquals("1234567", en.read("1,234,567"))
+        assertEquals("1234", de.read("1.234"))
+        assertEquals("1234.567", en.read("1234,567"))
+        assertEquals("2 3", fr.read("2 3"))
+        assertEquals("12500+1.5", de.read("12.500+1,5"))
+    }
+
     @Test
     fun languagesWriteNumbersTheirWay() {
         val fr = NumberStyle.of(Locale.FRANCE, true)
