@@ -1,0 +1,17 @@
+New
+"Calculate" on text selected in any app.
+Units kept at the top of the converter.
+Lakh and crore in India's languages.
+Settings and guide as tiles, Left-handed.
+The same look as the other apps.
+
+Fixes
+Sheets and history are never lost.
+A negative result squared, a result carried on and 12,50 are right.
+Copy gives every digit.
+A key stops a long calculation.
+A huge date no longer closes the app.
+The converter fits small phones.
+
+Security
+Text from other apps is bounded and never kept.

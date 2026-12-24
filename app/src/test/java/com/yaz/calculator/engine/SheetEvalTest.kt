@@ -111,6 +111,72 @@ class SheetEvalTest {
         assertEquals(listOf(day(2027, 3, 15)), moments("March 15, 2027", Locale.US))
     }
 
+    // Numbers and days past every range, alone and between two good lines: the line alone is left without a result.
+    // https://raw.githubusercontent.com/openjdk/jdk/jdk-21-ga/test/jdk/java/time/tck/java/time/TCKLocalDate.java#test_plus_longTemporalUnit_invalidTooLarge
+    @Test
+    fun aHugeNumberIsNoDate() {
+        val failures = ArrayList<String>()
+        fun check(text: String, locale: Locale, value: Boolean?) {
+            val name = "${text.take(40)} (${locale.language})"
+            fun values(sheet: String) = SheetEval(
+                NumberStyle.of(locale, false),
+                mapOf("USD" to "1.1"),
+                DateCalc(locale, java.time.LocalDate.of(2026, 10, 10), java.time.LocalTime.of(9, 0))
+            ).evaluate(sheet, true).map { v -> v?.let { it.moment?.toString() ?: Format.write(it.value, 12).text } }
+            runCatching {
+                val alone = values(text).single()
+                if (value != null && value != (alone != null)) failures += "$name gave $alone"
+                val between = values("2 + 3\n$text\n4 × 5")
+                if (between != listOf("5", alone, "20")) failures += "$name between two lines gave $between"
+            }.onFailure { failures += "$name threw $it" }
+        }
+        HUGE_DATES.forEach { check(it, Locale.UK, false) }
+        HUGE_DATES_FR.forEach { check(it, Locale.FRANCE, false) }
+        HUGE_VALUES.forEach { check(it, Locale.UK, null) }
+        HUGE_VALUES_FR.forEach { check(it, Locale.FRANCE, null) }
+        check("days until 31/12/9999", Locale.UK, true)
+        check("jours jusqu'au 31/12/9999", Locale.FRANCE, true)
+        assertEquals("", failures.joinToString("\n"))
+    }
+
+    // A line that fails is left without a result, the good ones around it keep theirs.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#doInBackground
+    @Test
+    fun aLineThatFailsLeavesTheOthers() {
+        assertEquals(
+            listOf("5 ", null, "10 USD", "20 EUR", null, "20 "),
+            measured("2 + 3\n\n10 USD\n20 EUR\ntotal\n4 × 5", mapOf("USD" to "0"))
+        )
+        assertEquals(listOf("5 ", null, "20 "), measured("2 + 3\n6000! km\n4 × 5"))
+    }
+
+    // The time limit still stops the whole sheet.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#doInBackground
+    @Test
+    fun theTimeLimitStopsEveryLine() = kotlinx.coroutines.runBlocking {
+        val outcome = compute(300) {
+            while (true) SheetEval(NumberStyle.of(Locale.US, false)).evaluate("2 + 3\n4 × 5 km", true)
+            @Suppress("UNREACHABLE_CODE")
+            Outcome.Failed(CalcError.SYNTAX)
+        }
+        assertEquals(Outcome.Failed(CalcError.TIMEOUT), outcome)
+    }
+
+    // A failure of the engine is an answer; the coroutine's own cancellation goes through.
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#doInBackground
+    @Test
+    fun everyFailureIsAnAnswerButTheCancellation() = kotlinx.coroutines.runBlocking {
+        val failures = listOf(
+            NumberFormatException(), IllegalArgumentException(), java.time.DateTimeException(""),
+            IndexOutOfBoundsException(), IllegalStateException(), ArithmeticException()
+        ).mapNotNull { thrown ->
+            runCatching { compute(5_000) { throw thrown } }.fold({ if (it is Outcome.Failed) null else "$thrown gave $it" }, { "$thrown went through" })
+        }.toMutableList()
+        val stopped = runCatching { compute(5_000) { throw java.util.concurrent.CancellationException() } }
+        if (stopped.exceptionOrNull() !is java.util.concurrent.CancellationException) failures += "the cancellation gave $stopped"
+        assertEquals("", failures.joinToString("\n"))
+    }
+
     @Test
     fun aNumericDateAloneStaysADivision() {
         assertEquals(listOf("5"), lines("15/3"))
@@ -132,5 +198,20 @@ class SheetEvalTest {
         assertEquals(0.0, out[2]!!.curve!!(0.0), 1e-9)
         assertNull(out[4]!!.curve)
         assertEquals("8", Format.write(out[4]!!.value, 10).text)
+    }
+
+    companion object {
+        /** Dates and times no calendar holds: no result. */
+        val HUGE_DATES = listOf(
+            "today + 999999999999 days", "today + 900000000 years",
+            "14:30 + 999999999999999999h30", "14:30 + 9999999999999999999 min"
+        )
+        val HUGE_DATES_FR = listOf(
+            "aujourd'hui + 999999999999 jours", "aujourd'hui - 9999999999999 ans", "aujourd'hui + 900000000 ans",
+            "14:30 + 999999999999999999h30", "14:30 + 9999999999999999999 min"
+        )
+        /** Huge, and still a quantity or a unit: a value or none, never a crash. */
+        val HUGE_VALUES = listOf("today - 9999999999999 years", "99999999999999999999 days", "999999999999999999h30", "9".repeat(4_000) + " km in mi", "1e999999999 km", "9999999999999999999999 USD in EUR")
+        val HUGE_VALUES_FR = listOf("99999999999999999999 jours", "999999999999999999h30", "9".repeat(4_000) + " km en mi", "1e999999999 km", "9999999999999999999999 USD en EUR")
     }
 }

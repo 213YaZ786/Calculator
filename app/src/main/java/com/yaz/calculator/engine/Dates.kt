@@ -1,9 +1,11 @@
 package com.yaz.calculator.engine
 
 import java.text.DateFormatSymbols
+import java.time.DateTimeException
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
@@ -71,7 +73,7 @@ class DateCalc(
                     val n = if (sign.minus) -s.amount else s.amount
                     if (day != null) {
                         if (!s.unit.isDateBased) return null
-                        day = day.plus(n, s.unit)
+                        day = plus(day, n, s.unit) ?: return null
                     } else {
                         if (s.unit.isDateBased) return null
                         time = time!!.plus(n, s.unit)
@@ -101,7 +103,8 @@ class DateCalc(
         val day = (tokens(rest)?.singleOrNull() as? Tok.At)?.date ?: return null
         val forward = direction in UNTIL
         // A day without its year, already past this year, is next year's.
-        val target = if (forward && day.isBefore(today) && !Regex("\\d{4}|\\d+[/.]\\d+[/.]\\d+").containsMatchIn(rest)) day.plusYears(1) else day
+        val target = if (forward && day.isBefore(today) && !Regex("\\d{4}|\\d+[/.]\\d+[/.]\\d+").containsMatchIn(rest)) plus(day, 1, ChronoUnit.YEARS) ?: return null else day
+        // Two days java.time holds are never more than a Long apart.
         val n = if (forward) unit.between(today, target) else unit.between(target, today)
         return Moment.Count(n, unit)
     }
@@ -127,7 +130,7 @@ class DateCalc(
 
     private fun readDay(s: String): Pair<Tok, Int>? {
         WORD.find(s)?.takeIf { it.range.first == 0 }?.let { m ->
-            RELATIVE[m.value]?.let { return Tok.At(today.plusDays(it), true) to m.value.length }
+            RELATIVE[m.value]?.let { return Tok.At(plus(today, it, ChronoUnit.DAYS) ?: return null, true) to m.value.length }
         }
         ISO.find(s)?.takeIf { it.range.first == 0 }?.let { m ->
             val (y, mo, d) = m.destructured
@@ -171,12 +174,34 @@ class DateCalc(
     private fun readSpan(s: String): Pair<Tok, Int>? {
         // 2h45: hours and minutes run together.
         COMPACT.find(s)?.takeIf { it.range.first == 0 }?.let { m ->
-            val minutes = m.groupValues[1].toLong() * 60 + m.groupValues[2].toLong()
+            val minutes = parseNumber(m.groupValues[1], 60, m.groupValues[2]) ?: return null
             return Tok.Span(minutes, ChronoUnit.MINUTES) to m.value.length
         }
         val m = SPAN.find(s)?.takeIf { it.range.first == 0 } ?: return null
         val unit = SPAN_WORDS[m.groupValues[2]] ?: return null
-        return Tok.Span(m.groupValues[1].toLong(), unit) to m.value.length
+        return Tok.Span(parseNumber(m.groupValues[1]) ?: return null, unit) to m.value.length
+    }
+
+    /** [text] times [multiplier], [more] added; null past a Long: no duration. */
+    // https://raw.githubusercontent.com/openjdk/jdk/jdk-21-ga/src/java.base/share/classes/java/time/Duration.java#parseNumber
+    private fun parseNumber(text: String, multiplier: Int = 1, more: String = "0"): Long? = try {
+        Math.addExact(Math.multiplyExact(text.toLong(), multiplier.toLong()), more.toLong())
+    } catch (_: NumberFormatException) {
+        null
+    } catch (_: ArithmeticException) {
+        null
+    }
+
+    /** [day] moved by [amountToAdd]; null past java.time's days, or past those whose instant has milliseconds, which the page writes. */
+    // https://raw.githubusercontent.com/openjdk/jdk/jdk-21-ga/src/java.base/share/classes/java/time/LocalDate.java#plus
+    private fun plus(day: LocalDate, amountToAdd: Long, unit: ChronoUnit): LocalDate? = try {
+        day.plus(amountToAdd, unit).also { moved ->
+            for (offset in listOf(ZoneOffset.MIN, ZoneOffset.MAX)) moved.atStartOfDay(offset).toInstant().toEpochMilli()
+        }
+    } catch (_: DateTimeException) {
+        null
+    } catch (_: ArithmeticException) {
+        null
     }
 
     private fun date(y: Int, m: Int, d: Int): LocalDate? = runCatching { LocalDate.of(y, m, d) }.getOrNull()

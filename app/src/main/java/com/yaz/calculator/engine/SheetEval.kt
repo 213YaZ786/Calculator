@@ -1,5 +1,9 @@
 package com.yaz.calculator.engine
 
+import com.hp.creals.CR
+import java.time.DateTimeException
+import kotlinx.coroutines.CancellationException
+
 /** A line's value in a sheet, what it counts (a unit, a currency) and whether it is a total of the lines above it. */
 data class LineValue(
     val value: UnifiedReal,
@@ -89,7 +93,7 @@ class SheetEval(
             }
             val word = body.lowercase()
             val value: Quantity? = when {
-                word in TOTAL -> settle(units.sum(group))
+                word in TOTAL -> valueOrNull { units.sum(group) }?.let(::settle)
                 word in PREVIOUS -> previous
                 else -> {
                     variables.remove("ans")
@@ -122,21 +126,41 @@ class SheetEval(
     /** The value of [body]: with its units and currencies, else as written, else without the words around its numbers. */
     private fun worth(calc: Calc, body: String, degrees: Boolean, named: (String) -> Quantity?): Quantity? {
         val read = prepare(body)
-        val withUnits = try {
+        val withUnits = valueOrNull {
             units.evaluate(read, { expression, holders -> evaluateLoosely(calc, expression, degrees, holders) }, named)
-        } catch (_: CalcException) {
-            UnitCalc.Result.Invalid
-        } catch (_: ArithmeticException) {
-            UnitCalc.Result.Invalid
-        }
+        } ?: UnitCalc.Result.Invalid
         if (withUnits !is UnitCalc.Result.Plain) return settle(withUnits)
-        return try {
-            Quantity(evaluateLoosely(calc, CURRENCY.replace(read, ""), degrees) { null }, null)
-        } catch (_: CalcException) {
-            null
-        } catch (_: ArithmeticException) {
-            null
-        }
+        return valueOrNull { Quantity(evaluateLoosely(calc, CURRENCY.replace(read, ""), degrees) { null }, null) }
+    }
+
+    /**
+     * One line's [work], null when it fails by an error compute() names: the other lines keep their results. The time
+     * limit (CR.AbortedException) and the coroutine's own cancellation go up, and stop them all.
+     */
+    // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Evaluator.java#doInBackground
+    private fun <T> valueOrNull(work: () -> T): T? = try {
+        work()
+    } catch (_: CalcException) {
+        null
+    } catch (_: ArithmeticException) {
+        // A division by zero is one of these.
+        null
+    } catch (_: CR.PrecisionOverflowException) {
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: IllegalStateException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: DateTimeException) {
+        null
+    } catch (_: IndexOutOfBoundsException) {
+        null
+    } catch (_: StackOverflowError) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
     }
 
     /** [math] as written, then, if it does not read, without the words around its numbers ("Bread 2.40"). */

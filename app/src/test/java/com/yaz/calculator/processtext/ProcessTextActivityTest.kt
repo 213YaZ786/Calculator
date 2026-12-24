@@ -15,6 +15,7 @@ import com.yaz.calculator.core.Shortcuts
 import com.yaz.calculator.data.rates.Rates
 import com.yaz.calculator.data.rates.RatesState
 import com.yaz.calculator.di.appModule
+import com.yaz.calculator.engine.SheetEvalTest
 import java.io.File
 import java.util.Locale
 import org.junit.After
@@ -206,6 +207,30 @@ class ProcessTextActivityTest {
             activity.finish()
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    // Dates, units and currencies past every range, alone and between two good lines, whose last result stays.
+    // https://raw.githubusercontent.com/openjdk/jdk/jdk-21-ga/test/jdk/java/time/tck/java/time/TCKLocalDate.java#test_plus_longTemporalUnit_invalidTooLarge
+    @Test
+    fun hostileDatesAndUnitsAreAnswered() {
+        fun answered(text: String, result: String?) {
+            val activity = open(writable(text))
+            if (result != null) assertTrue("${text.take(40)}: $result is not shown", shows(result))
+            activity.finish()
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        mapOf(
+            Locale.UK to SheetEvalTest.HUGE_DATES + SheetEvalTest.HUGE_VALUES + "days until 31/12/9999",
+            Locale.FRANCE to SheetEvalTest.HUGE_DATES_FR + SheetEvalTest.HUGE_VALUES_FR + "jours jusqu'au 31/12/9999"
+        ).forEach { (language, texts) ->
+            Locale.setDefault(language)
+            texts.forEach {
+                answered(it, null)
+                // The panel cuts a text at its cap: the last line is there for the shorter ones.
+                answered("2 + 3\n$it\n4 × 5", "20".takeIf { _ -> it.length < 100 })
+            }
         }
     }
 

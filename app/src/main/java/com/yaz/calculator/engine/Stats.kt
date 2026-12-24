@@ -1,7 +1,6 @@
 package com.yaz.calculator.engine
 
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sqrt
@@ -28,35 +27,69 @@ object Stats {
      * [values] with their [counts] (1 each when null). Quartiles as the French
      * lycée defines them when [french] (Q1: the smallest value with at least a
      * quarter of the data at or below it), else as the TI does (medians of the
-     * halves, the middle value left out).
+     * halves, the middle value left out). Worked out on the counts, whatever
+     * their size; none when they add up past 2^53, where a Double skips numbers.
      */
     fun oneVar(values: List<Double>, counts: List<Double>?, french: Boolean): OneVar? {
         if (values.isEmpty()) return null
         val w = counts ?: List(values.size) { 1.0 }
-        if (w.size != values.size || w.any { it < 0 || it != Math.rint(it) }) return null
-        val data = values.zip(w).flatMap { (v, c) -> List(c.toInt().coerceAtMost(1_000_000)) { v } }.sorted()
+        if (w.size != values.size || w.any { it < 0 || it != Math.rint(it) || it > MAX_EXACT }) return null
+        // A value counted 0 times is not in the data.
+        val data = values.zip(w).filter { (_, c) -> c > 0 }.sortedBy { (v, _) -> v }
         if (data.isEmpty()) return null
-        val n = data.size.toDouble()
-        val sum = data.sum()
-        val sumSq = data.sumOf { it * it }
+        val sorted = data.map { it.first }
+        val weights = data.map { it.second }
+        val cumFreq = getCumFreq(weights) ?: return null
+        val size = cumFreq.last()
+        val n = size.toDouble()
+        val sum = data.sumOf { (v, c) -> c * v }
+        val sumSq = data.sumOf { (v, c) -> c * (v * v) }
         val mean = sum / n
-        val variance = (sumSq / n - mean * mean).coerceAtLeast(0.0)
-        val s = if (data.size > 1) sqrt(data.sumOf { (it - mean) * (it - mean) } / (n - 1)) else Double.NaN
-        val median = median(data)
-        val (q1, q3) = if (french) {
-            data[ceil(n / 4).toInt() - 1] to data[ceil(3 * n / 4).toInt() - 1]
-        } else {
-            val half = data.size / 2
-            val lower = data.subList(0, half)
-            val upper = data.subList(if (data.size % 2 == 0) half else half + 1, data.size)
-            (if (lower.isEmpty()) data.first() else median(lower)) to (if (upper.isEmpty()) data.last() else median(upper))
+        val variance = evaluate(sorted, weights, mean, isBiasCorrected = false).coerceAtLeast(0.0)
+        val s = if (size > 1) sqrt(evaluate(sorted, weights, mean, isBiasCorrected = true).coerceAtLeast(0.0)) else Double.NaN
+        // The value of a rank, from 1: the first one whose running total reaches it.
+        fun at(rank: Long) = sorted[cumFreq.indexOfFirst { it >= rank }]
+        // The median of [count] ranks after the first [before].
+        fun median(before: Long, count: Long): Double {
+            val m = before + count / 2
+            return if (count % 2 == 1L) at(m + 1) else (at(m) + at(m + 1)) / 2
         }
-        return OneVar(n, mean, sum, sumSq, sqrt(variance), s, data.first(), q1, median, q3, data.last())
+        val (q1, q3) = if (french) {
+            at((size + 3) / 4) to at((3 * size + 3) / 4)
+        } else {
+            val half = size / 2
+            if (half == 0L) sorted.first() to sorted.last() else median(0, half) to median(size - half, half)
+        }
+        return OneVar(n, mean, sum, sumSq, sqrt(variance), s, sorted.first(), q1, median(0, size), q3, sorted.last())
     }
 
-    private fun median(sorted: List<Double>): Double {
-        val m = sorted.size / 2
-        return if (sorted.size % 2 == 1) sorted[m] else (sorted[m - 1] + sorted[m]) / 2
+    /** The largest whole number a Double holds with every one below it: 2^53. */
+    private const val MAX_EXACT = 9_007_199_254_740_992L
+
+    /** The running total of [weights], one for each value in order; null past [MAX_EXACT]. */
+    // https://raw.githubusercontent.com/Hipparchus-Math/hipparchus/main/hipparchus-stat/src/main/java/org/hipparchus/stat/Frequency.java#getCumFreq
+    private fun getCumFreq(weights: List<Double>): List<Long>? {
+        var sumFreq = 0L
+        return weights.map { count ->
+            sumFreq += count.toLong()
+            if (sumFreq > MAX_EXACT) return null
+            sumFreq
+        }
+    }
+
+    /** The variance of [values] by their [weights] around [mean], over the whole weight, or one less when [isBiasCorrected]. */
+    // https://raw.githubusercontent.com/Hipparchus-Math/hipparchus/main/hipparchus-stat/src/main/java/org/hipparchus/stat/descriptive/moment/Variance.java#evaluate
+    private fun evaluate(values: List<Double>, weights: List<Double>, mean: Double, isBiasCorrected: Boolean): Double {
+        if (values.size == 1) return 0.0
+        var accum = 0.0
+        var accum2 = 0.0
+        for (i in values.indices) {
+            val dev = values[i] - mean
+            accum += weights[i] * (dev * dev)
+            accum2 += weights[i] * dev
+        }
+        val sumWts = weights.sum()
+        return if (isBiasCorrected) (accum - (accum2 * accum2 / sumWts)) / (sumWts - 1.0) else (accum - (accum2 * accum2 / sumWts)) / sumWts
     }
 
     /** The TI's LinReg (ax + b), QuadReg, ExpReg (a·bˣ), LnReg (a + b·ln x), PwrReg (a·xᵇ). */

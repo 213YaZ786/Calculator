@@ -139,7 +139,7 @@ private fun Results(adv: AdvancedViewModel, style: NumberStyle) {
         if (!adv.twoVar) {
             val counts = ys.takeIf { list -> list.isNotEmpty() && list.all { it != null } }?.map { it!! }
             val s = Stats.oneVar(xs, counts, french)
-            if (s == null) Text(EMPTY.get(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (s == null) Text((if (xs.isEmpty()) EMPTY else NOT_COUNTS).get(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else {
                 Line("n = ${n(s.n)}   x̄ = ${n(s.mean)}", true)
                 Line("Σx = ${n(s.sum)}   Σx² = ${n(s.sumSquares)}")
@@ -188,6 +188,7 @@ private val ONE = Words("1 variable", "1 variable")
 private val TWO = Words("2 variables", "2 variables")
 private val COUNTS = Words("L2 (effectifs)", "L2 (counts)")
 private val EMPTY = Words("Aucune valeur", "No values yet")
-private val EMPTY_TWO = Words("Tapez des couples (x, y) dans L1 et L2.", "Type (x, y) pairs in L1 and L2.")
+private val NOT_COUNTS = Words("L2 : des entiers seulement", "L2: whole numbers only")
+private val EMPTY_TWO = Words("Aucun couple", "No pairs yet")
 private val CLEAR = Words("Effacer les listes", "Clear the lists")
 private val DRAW = Words("Tracer la courbe", "Draw the curve")

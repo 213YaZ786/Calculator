@@ -29,8 +29,8 @@ android {
         applicationId = "com.yaz.calculator"
         minSdk = 31
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.3.9"
+        versionCode = 20261200
+        versionName = "2026.12.0"
         // Giac, for 64-bit ARM phones (the emulators run it translated): every
         // native library of the APK for that one, so it is the one Android picks.
         ndk { abiFilters += "arm64-v8a" }

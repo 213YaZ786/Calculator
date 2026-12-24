@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.calculator.data.advanced.AdvancedData
 import com.yaz.calculator.data.history.Ledger
 import com.yaz.calculator.data.sheets.SheetStore
 import com.yaz.calculator.navigation.Asked
@@ -285,6 +286,25 @@ class CalculatorBehaviourTest : ScreenshotBase() {
         assertTrue("the card below did not move up: $tops", tops.last() < tops.first())
         val between = tops.distinct().count { it < tops.first() && it > tops.last() }
         assertTrue("the gap closed at once: $tops", between >= 3)
+    }
+
+    // Statistics without a result say why: L1 is empty, or L2 cannot be counts.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#boundsOf
+    @Test
+    fun statisticsSayWhichListHasNoResult() {
+        fun said(l1: List<String>, l2: List<String>): List<String> {
+            phone(Seeds.used.copy(settings = Seeds.settings.copy(scientificOpen = true), advanced = AdvancedData(l1 = l1, l2 = l2)))
+            press("Advanced mode")
+            compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("Stat")).performClick()
+            rest()
+            return listOf("No values yet", "L2: whole numbers only", "n = ").filter {
+                compose.onAllNodesWithText(it, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        assertEquals(listOf("No values yet"), said(emptyList(), emptyList()))
+        assertEquals(listOf("No values yet"), said(emptyList(), listOf("2.1")))
+        assertEquals(listOf("L2: whole numbers only"), said(listOf("1", "2", "3"), listOf("2.1", "3", "4")))
+        assertEquals(listOf("n = "), said(listOf("1", "2", "3"), listOf("2", "3", "4")))
     }
 
     // Where a node is laid out, whether a scroll or the keys hide it or not.
