@@ -187,7 +187,7 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
 private val ONE = Words("1 variable", "1 variable")
 private val TWO = Words("2 variables", "2 variables")
 private val COUNTS = Words("L2 (effectifs)", "L2 (counts)")
-private val EMPTY = Words("Tapez des valeurs dans L1.", "Type values in L1.")
+private val EMPTY = Words("Aucune valeur", "No values yet")
 private val EMPTY_TWO = Words("Tapez des couples (x, y) dans L1 et L2.", "Type (x, y) pairs in L1 and L2.")
 private val CLEAR = Words("Effacer les listes", "Clear the lists")
 private val DRAW = Words("Tracer la courbe", "Draw the curve")

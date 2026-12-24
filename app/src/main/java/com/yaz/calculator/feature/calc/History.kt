@@ -75,7 +75,7 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
     val entries = data.entries
     if (entries.isEmpty()) {
         Column(modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.Center) {
-            EmptyZone(title = "No calculations yet", message = "Each result appears here.", icon = AppIcons.History, modifier = Modifier.fillMaxWidth())
+            EmptyZone(title = "No calculations yet", message = "", icon = AppIcons.History, modifier = Modifier.fillMaxWidth())
         }
         return
     }

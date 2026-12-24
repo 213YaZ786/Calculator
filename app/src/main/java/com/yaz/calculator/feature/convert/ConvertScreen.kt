@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -148,8 +149,13 @@ fun ConvertScreen(vm: ConvertViewModel, style: NumberStyle, padding: PaddingValu
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = PageGutter)) {
-                Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.Center) {
-                    Sides(vm, style, onCategories = { categories = true }, onPick = { picking = it })
+                // As the wide branch: tighter rows when the room left over the keys is short of the pill and the two cards, then the scroll.
+                // https://raw.githubusercontent.com/213YaZ786/Calculator/main/app/src/main/java/com/yaz/calculator/feature/convert/ConvertScreen.kt#ConvertScreen
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp).align(Alignment.CenterHorizontally)) {
+                    val short = maxHeight < 352.dp
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                        Sides(vm, style, onCategories = { categories = true }, onPick = { picking = it }, compact = short)
+                    }
                 }
                 KeyGrid(keys, Modifier.fillMaxWidth().height(minOf(maxH * 0.48f, maxW * 1.2f)).padding(bottom = 12.dp))
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -242,9 +248,9 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
                     val out = vm.output
                     // Copied: the number pops, as a key does.
                     val pop = remember { Animatable(0f) }
-                    // No rates and none to be had: the result says what failed and what to do.
+                    // No rates and none to be had: the result says so, the line below why.
                     if (vm.category == Category.CURRENCY && table == null && rates == RatesState.FAILED) Text(
-                        "No result without rates. Go online, then fetch them again.",
+                        "No rates yet",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -331,7 +337,7 @@ private fun LayoutUsage(gap: Dp, content: @Composable () -> Unit) {
 /** One side: its unit as a pill to change it, then its number. */
 @Composable
 private fun Side(choice: Choice?, onUnit: () -> Unit, compact: Boolean = false, number: @Composable () -> Unit) {
-    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().testTag("side")) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = if (compact) 4.dp else 12.dp), horizontalAlignment = Alignment.End) {
             ZoneSurface(shape = CircleShape, onClick = onUnit, modifier = Modifier.heightIn(min = 48.dp)) {
                 Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -395,7 +401,7 @@ private fun RatesLine(vm: ConvertViewModel) {
                 Text(
                     when {
                         state == RatesState.FAILED && date != null -> "Offline, rates of $date"
-                        state == RatesState.FAILED -> "No connection, no rates yet"
+                        state == RatesState.FAILED -> "No connection"
                         date != null -> "Rates of $date"
                         else -> "No rates yet"
                     },

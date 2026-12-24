@@ -7,9 +7,15 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,12 +27,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.calculator.data.history.Ledger
 import com.yaz.calculator.data.sheets.SheetStore
 import com.yaz.calculator.navigation.Asked
 import com.yaz.calculator.processtext.Handed
 import org.koin.core.context.GlobalContext
+import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -277,6 +285,51 @@ class CalculatorBehaviourTest : ScreenshotBase() {
         assertTrue("the card below did not move up: $tops", tops.last() < tops.first())
         val between = tops.distinct().count { it < tops.first() && it > tops.last() }
         assertTrue("the gap closed at once: $tops", between >= 3)
+    }
+
+    // Where a node is laid out, whether a scroll or the keys hide it or not.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-test/src/commonMain/kotlin/androidx/compose/ui/test/BoundsAssertions.kt#unclippedBoundsInRoot
+    private val SemanticsNode.unclippedBoundsInRoot: Rect
+        get() = Rect(positionInRoot, size.toSize())
+
+    // The converter on the narrowest phone: the category, the two cards and the swap one under the other, above the keys.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/CallMotionBehaviourTest.kt#boundsOf
+    private fun assertConverterApart(category: String) {
+        val pill = compose.onNode(hasClickAction() and hasText(category)).fetchSemanticsNode().unclippedBoundsInRoot
+        val (first, second) = compose.onAllNodesWithTag("side").fetchSemanticsNodes().map { it.unclippedBoundsInRoot }
+        val swap = compose.onNodeWithContentDescription("Swap units").fetchSemanticsNode().unclippedBoundsInRoot
+        val keys = boundsOf("Clear").top
+        assertTrue("the category $pill is under the first card $first", pill.bottom <= first.top)
+        assertTrue("the first card $first is under the second $second", first.bottom <= second.top)
+        assertTrue("the swap $swap is under the category $pill", pill.bottom <= swap.top)
+        val scrolls = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(hasTestTag("side"))).fetchSemanticsNodes().isNotEmpty()
+        assertTrue("the second card $second is under the keys at $keys", second.bottom <= keys || scrolls)
+    }
+
+    @Test
+    fun theConverterNeverOverlapsOnTheNarrowestPhone() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-xhdpi")
+        show(Seeds.used, Asked.Convert)
+        assertConverterApart("Length")
+    }
+
+    // Currencies have a line more, the rates: reached by the scroll, whole above the keys.
+    @Test
+    fun theRatesAreReachedOnTheNarrowestPhone() {
+        val rates = File(compose.activity.applicationContext.filesDir, "rates.json")
+        rates.writeText("""{"date":"2026-12-01","fetched":$FIXED_NOW,"rates":{"EUR":"1","USD":"1.1","GBP":"0.8"}}""")
+        try {
+            RuntimeEnvironment.setQualifiers("w320dp-h640dp-xhdpi")
+            show(Seeds.used.copy(settings = Seeds.settings.copy(convertCategory = "CURRENCY")), Asked.Convert)
+            assertConverterApart("Currency")
+            compose.onNodeWithContentDescription("Fetch the rates again").performScrollTo()
+            rest()
+            val again = compose.onNodeWithContentDescription("Fetch the rates again").fetchSemanticsNode()
+            assertEquals("the button is cut", again.unclippedBoundsInRoot, again.boundsInRoot)
+            assertTrue("the button is under the keys", again.boundsInRoot.bottom <= boundsOf("Clear").top)
+        } finally {
+            rates.delete()
+        }
     }
 
     private companion object {
