@@ -409,7 +409,7 @@ internal fun menuResult(
     PillItem(AppIcons.Copy, menu_copy, PillMotion.BOUNCE) { copyContent() },
     PillItem(AppIcons.Memory, "Keep in memory", PillMotion.DROP) { feelIt(haptics, vm.memoryStore(of, deg)) },
     PillItem(AppIcons.Add, "Add to memory", PillMotion.BOUNCE) { feelIt(haptics, vm.memoryAdd(of, deg)) },
-    PillItem(AppIcons.Undo, "Subtract from memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memorySubtract(of, deg)) }
+    PillItem(AppIcons.Remove, "Subtract from memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memorySubtract(of, deg)) }
 )
 
 fun errorText(error: CalcError): String = when (error) {
@@ -485,7 +485,7 @@ internal fun cleanIn(buffer: androidx.compose.foundation.text.input.TextFieldBuf
 /** [moreChars], put between [before] and [after], in the app's form; null when a character cannot be read. */
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#addChars
 // not ported: mUnprocessedChars (platform: the field keeps letters), explicit (platform: paste is longer), switchToInput (in app/src/main/java/com/yaz/calculator/feature/calc/CalcViewModel.kt#switchToInput), groupingSeparator (in app/src/main/java/com/yaz/calculator/engine/Format.kt#read), addExponent (platform: E stays written)
-private fun addChars(moreChars: String, before: String, after: String, style: NumberStyle): String? {
+internal fun addChars(moreChars: String, before: String, after: String, style: NumberStyle): String? {
     val typed = moreChars.filterNot(::invisible)
     val chars = style.read(typed)
     var current = 0
@@ -552,7 +552,7 @@ private val INVISIBLE_CLIPBOARD_CHARS = setOf(
 
 /** ICU's number parser ignores the bidirectional controls. */
 // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/StaticUnicodeSets.java#L235
-private fun invisible(c: Char) = c in INVISIBLE_CLIPBOARD_CHARS || UCharacter.hasBinaryProperty(c.code, UProperty.BIDI_CONTROL)
+internal fun invisible(c: Char) = c in INVISIBLE_CLIPBOARD_CHARS || UCharacter.hasBinaryProperty(c.code, UProperty.BIDI_CONTROL)
 
 /** The key a character stands for. */
 // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/KeyMaps.java#keyForChar

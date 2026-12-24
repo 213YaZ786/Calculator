@@ -12,6 +12,7 @@ import com.yaz.calculator.core.Shortcuts
 import com.yaz.calculator.data.settings.SettingsStore
 import com.yaz.calculator.navigation.Asked
 import com.yaz.calculator.navigation.CalculatorApp
+import com.yaz.calculator.processtext.ProcessTextActivity
 import com.yaz.calculator.ui.theme.AppSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private fun askedBy(intent: Intent?): Asked? = when (intent?.action) {
         Shortcuts.ACTION_CONVERT -> Asked.Convert
         Shortcuts.ACTION_SHEET -> Asked.NewSheet
+        Shortcuts.ACTION_TEXT -> ProcessTextActivity.take()?.let(Asked::Text)
         else -> null
     }
 }

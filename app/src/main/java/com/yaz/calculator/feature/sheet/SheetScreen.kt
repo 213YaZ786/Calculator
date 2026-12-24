@@ -93,6 +93,7 @@ import com.yaz.calculator.engine.Outcome
 import com.yaz.calculator.engine.SheetEval
 import android.icu.text.MeasureFormat
 import android.icu.util.MeasureUnit
+import com.yaz.calculator.engine.LineValue
 import com.yaz.calculator.engine.Moment
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -140,7 +141,7 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 /** A line's result as shown: its digits in the app's form, what it counts, and whether it is a total. */
-private data class Shown(val text: String, val measure: Measure?, val total: Boolean, val ready: Boolean = false, val plotted: Plotted? = null, val fractal: Boolean = false, val exact: String? = null)
+internal data class Shown(val text: String, val measure: Measure?, val total: Boolean, val ready: Boolean = false, val plotted: Plotted? = null, val fractal: Boolean = false, val exact: String? = null)
 
 /**
  * A sheet: lines typed freely on the left, each line's result on the right,
@@ -192,21 +193,7 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                 val values = eval.evaluate(text, settings.current.degrees)
                 if (eval.needsRates) rates.refreshIfOld()
                 Outcome.Value(UnifiedReal.ZERO, Written("", true, false)).also {
-                    results = values.map { v ->
-                        v?.let {
-                            when {
-                                it.egg == "Euler" -> Shown("0, Euler", null, false, ready = true)
-                                it.egg == "Mandelbrot" -> Shown("Mandelbrot", null, false, ready = true, fractal = true)
-                                it.curve != null -> Shown("Graph", null, false, ready = true, plotted = Plotted(it.legend.orEmpty(), it.curve))
-                                it.moment != null -> Shown(written(it.moment), null, false, ready = true)
-                                else -> {
-                                    val exact = if (it.measure is Money) null else Fractions.exact(it.value)
-                                    // Beside a fraction the decimals are short: the fraction is the value.
-                                    Shown(write(it.value, it.measure, short = exact != null), it.measure, it.total, exact = exact)
-                                }
-                            }
-                        }
-                    }
+                    results = values.map { v -> v?.let { shownOf(it) } }
                 }
             }
             if (outcome is Outcome.Failed) results = emptyList()
@@ -424,10 +411,24 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
     }
 }
 
-private fun write(value: UnifiedReal, measure: Measure?, short: Boolean = false): String {
-    if (measure is Money) Format.money(value, measure.code, 18)?.let { return it.text }
+/** A line's value as the sheet shows it, or with its digits in [room] characters, as the text panel does. */
+// Moved out of the sheet's own LaunchedEffect: https://raw.githubusercontent.com/213YaZ786/Calculator/main/app/src/main/java/com/yaz/calculator/feature/sheet/SheetScreen.kt#Shown
+internal fun shownOf(it: LineValue, room: Int? = null): Shown = when {
+    it.egg == "Euler" -> Shown("0, Euler", null, false, ready = true)
+    it.egg == "Mandelbrot" -> Shown("Mandelbrot", null, false, ready = true, fractal = true)
+    it.curve != null -> Shown("Graph", null, false, ready = true, plotted = Plotted(it.legend.orEmpty(), it.curve))
+    it.moment != null -> Shown(written(it.moment), null, false, ready = true)
+    else -> {
+        val exact = if (it.measure is Money) null else Fractions.exact(it.value)
+        // Beside a fraction the decimals are short: the fraction is the value.
+        Shown(write(it.value, it.measure, room ?: if (exact != null && it.measure == null) 8 else 13), it.measure, it.total, exact = exact)
+    }
+}
+
+private fun write(value: UnifiedReal, measure: Measure?, room: Int): String {
+    if (measure is Money) Format.money(value, measure.code, maxOf(18, room))?.let { return it.text }
     // The digits leave room for the unit in the column; the line shrinks to fit it and scrolls beyond.
-    val w = Format.write(value, if (measure is Physical) maxOf(8, 14 - measure.unit.symbol.length) else if (short) 8 else 13)
+    val w = Format.write(value, if (measure is Physical) maxOf(8, room + 1 - measure.unit.symbol.length) else room)
     return w.text + if (w.more) "…" else ""
 }
 
@@ -458,7 +459,7 @@ private fun written(moment: Moment, locale: Locale = Locale.getDefault()): Strin
 }
 
 /** A result as the user reads it: their digits, then its unit, or its currency where their country writes it. */
-private fun shownText(shown: Shown, style: NumberStyle, locale: Locale = Locale.getDefault()): String {
+internal fun shownText(shown: Shown, style: NumberStyle, locale: Locale = Locale.getDefault()): String {
     if (shown.ready) return shown.text
     val decimals = style.show(shown.text)
     // A small exact fraction first, its decimals after (NumWorks' "exact = approximate"; ≈ when the digits are cut).

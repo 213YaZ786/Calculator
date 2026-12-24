@@ -61,6 +61,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.yaz.calculator.BuildConfig
+import com.yaz.calculator.data.history.Entry
 import com.yaz.calculator.data.settings.SettingsStore
 import com.yaz.calculator.data.sheets.SheetStore
 import com.yaz.calculator.engine.NumberStyle
@@ -72,6 +73,7 @@ import com.yaz.calculator.feature.main.WelcomeScreen
 import com.yaz.calculator.feature.settings.SettingsScreen
 import com.yaz.calculator.feature.sheet.SheetScreen
 import com.yaz.calculator.feature.sheet.SheetsScreen
+import com.yaz.calculator.processtext.Handed
 import com.yaz.calculator.ui.component.FloatingAction
 import com.yaz.calculator.ui.component.FloatingFrame
 import com.yaz.calculator.ui.component.FloatingPane
@@ -90,10 +92,12 @@ enum class Mode(val label: String, val icon: ImageVector) {
     SHEETS("Sheets", AppIcons.Sheet)
 }
 
-/** What a shortcut on the app's icon asked for. */
+/** What a shortcut on the app's icon, or Open on the panel of the selected text, asked for. */
 sealed interface Asked {
     data object Convert : Asked
     data object NewSheet : Asked
+    // https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/main/java/com/yaz/language/processtext/ProcessTextActivity.kt#openLanguage
+    data class Text(val handed: Handed) : Asked
 }
 
 object Routes {
@@ -112,9 +116,11 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
     val locale = LocalConfiguration.current.locales[0]
     val style = remember(locale, settings.grouping) { NumberStyle.of(locale, settings.grouping) }
     var mode by rememberSaveable { mutableStateOf(Mode.CALCULATOR) }
+    // The expression handed by the panel, kept until the calculator is on screen (the guide or Settings may be there).
+    var handed by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(asked.value) {
-        when (asked.value) {
+        when (val it = asked.value) {
             Asked.Convert -> mode = Mode.CONVERT
             Asked.NewSheet -> {
                 mode = Mode.SHEETS
@@ -123,6 +129,19 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
                 // The sheets not read: the list's own page says so.
                 if (!sheets.isError.value) nav.navigate(Routes.sheet(sheets.create().id))
             }
+            is Asked.Text -> if (it.handed.expression != null) {
+                mode = Mode.CALCULATOR
+                handed = it.handed.expression
+                nav.popBackStack(Routes.MAIN, inclusive = false)
+            } else {
+                mode = Mode.SHEETS
+                sheets.loaded.first { it }
+                if (!sheets.isError.value) {
+                    val sheet = sheets.create()
+                    sheets.write(sheet.id, it.handed.text)
+                    nav.navigate(Routes.sheet(sheet.id))
+                }
+            }
             null -> Unit
         }
         asked.value = null
@@ -130,7 +149,7 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
 
     NavHost(nav, startDestination = Routes.MAIN) {
         composable(Routes.MAIN) {
-            Main(nav, style, mode) { mode = it }
+            Main(nav, style, mode, handed, { handed = null }) { mode = it }
         }
         composable(Routes.SETTINGS) {
             ReadableScroll { SettingsScreen(onBack = { nav.popBackStack() }) }
@@ -149,7 +168,7 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
  * not ported: Main's list, wide list and page, add button and glass backdrop (platform: the calculator's own three places)
  */
 @Composable
-private fun Main(nav: NavHostController, style: NumberStyle, mode: Mode, onMode: (Mode) -> Unit) {
+private fun Main(nav: NavHostController, style: NumberStyle, mode: Mode, handed: String?, onHanded: () -> Unit, onMode: (Mode) -> Unit) {
     val store: SettingsStore = koinInject()
     var showWelcome by rememberSaveable { mutableStateOf(!store.current.welcomeSeen) }
     val settings by store.settings.collectAsState()
@@ -165,7 +184,7 @@ private fun Main(nav: NavHostController, style: NumberStyle, mode: Mode, onMode:
 
     Box(Modifier.fillMaxSize()) {
         // Not drawn under the guide, so TalkBack and the keyboard never reach what is hidden.
-        if (!showWelcome) MainScreen(nav, style, mode, onMode)
+        if (!showWelcome) MainScreen(nav, style, mode, handed, onHanded, onMode)
         // The guide stays drawn while the app opens from the Start button outward. Not saved: a turn of the screen ends it.
         val startReveal = remember { StartRevealState() }
         var revealing by remember { mutableStateOf(false) }
@@ -208,10 +227,19 @@ private fun Main(nav: NavHostController, style: NumberStyle, mode: Mode, onMode:
 }
 
 @Composable
-private fun MainScreen(nav: NavHostController, style: NumberStyle, mode: Mode, onMode: (Mode) -> Unit) {
+private fun MainScreen(nav: NavHostController, style: NumberStyle, mode: Mode, handed: String?, onHanded: () -> Unit, onMode: (Mode) -> Unit) {
     val calc: CalcViewModel = koinViewModel()
     val convert: ConvertViewModel = koinViewModel()
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(handed) {
+        if (handed == null) return@LaunchedEffect
+        // The calculator's own display, as a line of the history taken back.
+        historyOpen = false
+        if (calc.advanced) calc.toggleAdvanced()
+        if (calc.programmer) calc.toggleProgrammer()
+        calc.takeExpression(Entry(handed, "", "", calc.degrees, System.currentTimeMillis()))
+        onHanded()
+    }
     BackHandler(historyOpen) { historyOpen = false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {

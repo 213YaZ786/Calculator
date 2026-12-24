@@ -1,6 +1,15 @@
 package com.yaz.calculator.feature.convert
 
 import android.content.ClipData
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntSize
+import com.yaz.calculator.ui.component.LocalLeftHanded
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.layout.Layout
@@ -149,10 +158,15 @@ fun ConvertScreen(vm: ConvertViewModel, style: NumberStyle, padding: PaddingValu
 
     if (categories) CategoryDialog(vm.category, onPick = { vm.choose(it); categories = false }, onDismiss = { categories = false })
     picking?.let { fromSide ->
+        // The order is the one the dialog opened with: a star never moves the lines under the finger.
+        val table by vm.rates.table.collectAsState()
+        val choices = remember(table) { vm.choices() }
         UnitDialog(
             title = if (fromSide) "Convert from" else "Convert to",
-            choices = vm.choices(),
+            choices = choices,
             selected = if (fromSide) vm.from else vm.to,
+            favorites = vm.favorites,
+            onFavorite = vm::favorite,
             onPick = { id ->
                 if (fromSide) vm.chooseFrom(id) else vm.chooseTo(id)
                 picking = null
@@ -457,8 +471,49 @@ private fun CategoryDialog(current: Category, onPick: (Category) -> Unit, onDism
     }
 }
 
+/** The star at a line's end: kept at the top of the list, or not. */
+// https://raw.githubusercontent.com/sadellie/unitto/master/feature/converter/src/commonMain/kotlin/com/sadellie/unitto/feature/converter/components/FavoritesButton.kt#FavoritesButton
+// Unitto's IconButton is a toggle of its own 48 dp here: no pane of glass on every line, its state read by TalkBack.
 @Composable
-private fun UnitDialog(title: String, choices: List<Choice>, selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun FavoritesButton(state: Boolean, name: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .toggleable(value = state, role = Role.Checkbox, onValueChange = { onClick() })
+            .semantics { contentDescription = "Keep $name at the top" },
+        contentAlignment = Alignment.Center
+    ) {
+        val animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        val resize = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+        AnimatedContent(
+            targetState = state,
+            transitionSpec = {
+                (scaleIn(animationSpec) togetherWith scaleOut(animationSpec)).using(
+                    SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> resize })
+                )
+            },
+            label = "Animated click"
+        ) {
+            Icon(
+                if (it) AppIcons.Star else AppIcons.StarBorder,
+                contentDescription = null,
+                tint = if (it) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnitDialog(
+    title: String,
+    choices: List<Choice>,
+    selected: String,
+    favorites: List<String>,
+    onFavorite: (String) -> Unit,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     val query = rememberTextFieldState()
     val haptics = rememberHaptics()
     ZoneAlertDialog(
@@ -491,24 +546,30 @@ private fun UnitDialog(title: String, choices: List<Choice>, selected: String, o
                 LazyColumn {
                     items(shown, key = { it.id }) { c ->
                         val on = c.id == selected
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp)
-                                .clip(MaterialTheme.shapes.large)
-                                .clickable { haptics.tick(); onPick(c.id) }
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                c.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(c.symbol, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val star = @Composable { FavoritesButton(c.id in favorites, c.name) { haptics.tick(); onFavorite(c.id) } }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // On the thumb's side.
+                            if (LocalLeftHanded.current) star()
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable { haptics.tick(); onPick(c.id) }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    c.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(c.symbol, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (!LocalLeftHanded.current) star()
                         }
                     }
                 }

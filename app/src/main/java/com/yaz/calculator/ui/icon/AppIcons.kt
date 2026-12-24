@@ -188,6 +188,18 @@ object AppIcons {
     // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/ui/icon/AppIcons.kt#Play
     val Play: ImageVector by lazy { build("Play", "M8 5v14l11-7z") }
 
+    /** Subtract. */
+    // https://raw.githubusercontent.com/google/material-design-icons/master/src/content/remove/materialicons/24px.svg
+    val Remove: ImageVector by lazy { build("Remove", "M19 13H5v-2h14v2z") }
+
+    /** A unit kept at the top. */
+    // https://raw.githubusercontent.com/google/material-design-icons/master/src/toggle/star/materialicons/24px.svg
+    val Star: ImageVector by lazy { build("Star", "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z") }
+
+    /** A unit not kept. */
+    // https://raw.githubusercontent.com/google/material-design-icons/master/src/toggle/star_border/materialicons/24px.svg
+    val StarBorder: ImageVector by lazy { build("StarBorder", "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z") }
+
     private fun build(name: String, pathData: String): ImageVector =
         ImageVector.Builder(
             name = name,

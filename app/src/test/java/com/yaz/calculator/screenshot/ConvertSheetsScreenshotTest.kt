@@ -86,6 +86,13 @@ class ConvertSheetsScreenshotTest : ScreenshotBase() {
     @Test
     fun unitDialog() = capture("convert_units", asked = Asked.Convert, interact = unitDialog, window = true)
 
+    // Two units kept at the top of the list.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
+    private val keptUnits = Seeds.used.copy(settings = Seeds.settings.copy(convertFavorites = mapOf("LENGTH" to listOf("mi", "cm"))))
+
+    @Test
+    fun unitDialogKept() = capture("convert_units_kept", seed = keptUnits, asked = Asked.Convert, interact = unitDialog, window = true)
+
     @Test
     fun sheetsEmpty() = capture("sheets_empty", seed = Seeds.quiet, tablet = true, interact = sheetsTab)
 

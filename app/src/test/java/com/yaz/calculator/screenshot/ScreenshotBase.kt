@@ -30,6 +30,7 @@ import com.yaz.calculator.di.ledgerDataStore
 import com.yaz.calculator.di.sheetsDataStore
 import com.yaz.calculator.navigation.Asked
 import com.yaz.calculator.navigation.CalculatorApp
+import com.yaz.calculator.processtext.PanelSurface
 import com.yaz.calculator.ui.checkScreen
 import com.yaz.calculator.ui.theme.AppSurface
 import java.io.File
@@ -41,6 +42,7 @@ import org.junit.After
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -138,22 +140,23 @@ abstract class ScreenshotBase {
 
     // MainActivity's frame and root, as it sets them.
     @Composable
-    private fun Frame(picture: Int, asked: Asked?) {
+    private fun Frame(picture: Int, asked: Asked?, panel: (@Composable () -> Unit)?) {
         CompositionLocalProvider(LocalInspectionMode provides true) {
             key(picture) {
                 val asking = remember { mutableStateOf(asked) }
-                compose.activity.AppSurface { CalculatorApp(asking) }
+                if (panel != null) compose.activity.PanelSurface(GlobalContext.get().get(), panel)
+                else compose.activity.AppSurface { CalculatorApp(asking) }
             }
         }
     }
 
-    private fun draw(seed: Seed, asked: Asked?, night: Boolean, held: Boolean, interact: () -> Unit) {
+    private fun draw(seed: Seed, asked: Asked?, night: Boolean, held: Boolean, interact: () -> Unit, panel: (@Composable () -> Unit)? = null) {
         RuntimeEnvironment.setQualifiers(if (night) "+night" else "+notnight")
         val picture = pictures++
         compose.mainClock.autoAdvance = true
         fresh(seed, picture)
         compose.mainClock.autoAdvance = !held
-        compose.activity.setContent { Frame(picture, asked) }
+        compose.activity.setContent { Frame(picture, asked, panel) }
         settle(held)
         interact()
         settle(held)
@@ -172,6 +175,7 @@ abstract class ScreenshotBase {
     // [window] takes the picture with captureScreenRoboImage, which draws a dialog's window too.
     // [plain] is Settings' "Glass effects" off.
     // [held] stops the test clock for a page that never rests.
+    // [panel] is drawn in the app's place, in the window of the panel over the other apps.
     protected fun capture(
         name: String,
         seed: Seed = Seeds.used,
@@ -180,13 +184,14 @@ abstract class ScreenshotBase {
         interact: () -> Unit = {},
         window: Boolean = false,
         plain: Boolean = false,
-        held: Boolean = false
+        held: Boolean = false,
+        panel: (@Composable () -> Unit)? = null
     ) {
         val drawn = if (plain) seed.copy(settings = seed.settings.copy(glass = false)) else seed
         (if (tablet) devices else devices.take(1)).forEach { (device, qualifiers) ->
             listOf(false, true).forEach { night ->
                 RuntimeEnvironment.setQualifiers(qualifiers)
-                draw(drawn, asked, night, held, interact)
+                draw(drawn, asked, night, held, interact, panel)
                 take("src/test/screenshots/${name}${if (plain) "_plain" else ""}_${device}_${if (night) "dark" else "light"}.png", window)
             }
         }
@@ -200,7 +205,8 @@ abstract class ScreenshotBase {
         asked: Asked? = null,
         interact: () -> Unit = {},
         window: Boolean = false,
-        held: Boolean = false
+        held: Boolean = false,
+        panel: (@Composable () -> Unit)? = null
     ) {
         val savedQualifiers = RuntimeEnvironment.getQualifiers()
         val savedFontScale = RuntimeEnvironment.getFontScale()
@@ -211,7 +217,7 @@ abstract class ScreenshotBase {
             ).forEach { (edge, qualifiers, fontScale) ->
                 RuntimeEnvironment.setQualifiers(qualifiers)
                 RuntimeEnvironment.setFontScale(fontScale)
-                draw(seed, asked, false, held, interact)
+                draw(seed, asked, false, held, interact, panel)
                 take("src/test/screenshots/${name}_edge_${edge}.png", window)
             }
         } finally {
@@ -222,7 +228,7 @@ abstract class ScreenshotBase {
 
     // The app drawn on [seed] with no picture taken, for a test that taps and reads the stores.
     // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/SettingsBothWaysTest.kt#list
-    protected fun show(seed: Seed, interact: () -> Unit = {}) = draw(seed, null, false, false, interact)
+    protected fun show(seed: Seed, asked: Asked? = null, interact: () -> Unit = {}) = draw(seed, asked, false, false, interact)
 
     // The narrowest phone, 320 dp wide, by day.
     // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/ScreenshotBase.kt#captureEdge

@@ -415,7 +415,7 @@ private fun ResultActions(vm: CalcViewModel, style: NumberStyle) {
                 buildList {
                     if (result != null) add(PillItem(AppIcons.Memory, "Keep in memory", PillMotion.DROP) { feelIt(haptics, vm.memoryStore()) })
                     if (result != null) add(PillItem(AppIcons.Add, "Add to memory", PillMotion.BOUNCE) { feelIt(haptics, vm.memoryAdd()) })
-                    if (result != null) add(PillItem(AppIcons.Undo, "Subtract from memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memorySubtract()) })
+                    if (result != null) add(PillItem(AppIcons.Remove, "Subtract from memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memorySubtract()) })
                     if (ledger.memory != null) add(PillItem(AppIcons.Calculate, "Use the memory", PillMotion.DROP) { feelIt(haptics, vm.memoryRecall()) })
                     if (ledger.memory != null) add(PillItem(AppIcons.Delete, "Clear the memory", PillMotion.WIGGLE) { feelIt(haptics, vm.memoryClear()) })
                 },

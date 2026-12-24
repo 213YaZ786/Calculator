@@ -15,6 +15,9 @@ object Shortcuts {
     const val ACTION_CONVERT = "com.yaz.calculator.action.CONVERT"
     const val ACTION_SHEET = "com.yaz.calculator.action.SHEET"
 
+    /** The text panel's Open: the text itself waits in memory (ProcessTextActivity.take), never in the intent. */
+    const val ACTION_TEXT = "com.yaz.calculator.action.TEXT"
+
     /** Set when the app opens (once is enough, they stay). */
     fun publish(context: Context) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return

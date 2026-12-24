@@ -11,13 +11,22 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.calculator.data.history.Ledger
+import com.yaz.calculator.data.sheets.SheetStore
+import com.yaz.calculator.navigation.Asked
+import com.yaz.calculator.processtext.Handed
+import org.koin.core.context.GlobalContext
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -131,6 +140,67 @@ class CalculatorBehaviourTest : ScreenshotBase() {
         assertTrue("the line above did not move: $tops", tops.last() > tops.first())
         val between = tops.distinct().count { it > tops.first() && it < tops.last() }
         assertTrue("the gap closed at once: $tops", between >= 3)
+    }
+
+    // The history's own "Clear the history": Cancel keeps every line, Clear leaves none.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/SettingsBothWaysTest.kt#list
+    @Test
+    fun clearTheHistoryAsksFirst() {
+        phone(Seeds.used)
+        press("History")
+        val ledger = GlobalContext.get().get<Ledger>()
+        val kept = ledger.data.value.entries
+        fun ask() {
+            compose.onAllNodesWithText("= 144").onFirst().performTouchInput { longClick() }
+            rest()
+            compose.onNodeWithText("Clear the history").performClick()
+            rest()
+            compose.onNodeWithText("Clear the history?").assertExists()
+        }
+        ask()
+        compose.onNodeWithText("Cancel").performClick()
+        rest()
+        assertEquals(0, compose.onAllNodesWithText("Clear the history?").fetchSemanticsNodes().size)
+        assertEquals(kept, ledger.data.value.entries)
+        assertTrue(compose.onAllNodesWithText("= 144").fetchSemanticsNodes().isNotEmpty())
+        ask()
+        compose.onNodeWithText("Clear").performClick()
+        rest()
+        assertTrue(ledger.data.value.entries.isEmpty())
+        compose.onNodeWithText("No calculations yet").assertExists()
+    }
+
+    // Open on the panel of the selected text: a calculation is on the display, as typed there.
+    @Test
+    fun aSelectedCalculationOpensInTheCalculator() {
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        show(Seeds.used, Asked.Text(Handed("1500*12", "1500×12")))
+        assertEquals("1500×12", GlobalContext.get().get<Ledger>().data.value.expression)
+        compose.onNodeWithText("18,000", substring = true).assertExists()
+    }
+
+    // With the first launch's guide still there, it waits for it.
+    @Test
+    fun aSelectedCalculationWaitsForTheGuide() {
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        show(Seeds.quiet.copy(settings = Seeds.settings.copy(welcomeSeen = false)), Asked.Text(Handed("1500*12", "1500×12")))
+        assertEquals("", GlobalContext.get().get<Ledger>().data.value.expression)
+        compose.onNodeWithContentDescription("Start").performScrollTo().performClick()
+        rest()
+        assertEquals("1500×12", GlobalContext.get().get<Ledger>().data.value.expression)
+    }
+
+    // Several lines, words or a unit: a new sheet, the others as they were.
+    @Test
+    fun aSelectedTextOpensAsANewSheet() {
+        RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
+        val text = "Rent = 700\nFood: 100\nTotal"
+        show(Seeds.used, Asked.Text(Handed(text, null)))
+        val sheets = GlobalContext.get().get<SheetStore>().sheets.value
+        assertEquals(Seeds.everyone.size + 1, sheets.size)
+        assertEquals(1, sheets.count { it.text == text })
+        assertTrue(sheets.containsAll(Seeds.everyone))
+        compose.onNodeWithText("800", substring = true).assertExists()
     }
 
     // A fraction coming under the result moves nothing above or below it.

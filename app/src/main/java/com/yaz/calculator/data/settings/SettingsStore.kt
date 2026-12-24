@@ -47,7 +47,9 @@ data class Settings(
     val scientificOpen: Boolean = false,
     /** The last converter used, and its units, by category name. */
     val convertCategory: String = "LENGTH",
-    val convertUnits: Map<String, List<String>> = emptyMap()
+    val convertUnits: Map<String, List<String>> = emptyMap(),
+    /** The units and currencies kept at the top of the converter's lists, by category name, in the order they were kept. */
+    val convertFavorites: Map<String, List<String>> = emptyMap()
 )
 
 /**

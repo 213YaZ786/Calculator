@@ -1,8 +1,12 @@
 package com.yaz.calculator.screenshot
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -79,7 +83,16 @@ class CalculatorScreenshotTest : ScreenshotBase() {
     // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/test/java/com/yaz/contacts/screenshot/PagesScreenshotTest.kt#PagesScreenshotTest
     @Test
     fun resultMenu() = capture("calc_menu", window = true, interact = {
-        keys("1", "Divide", "7", "Equals")()
+        // The keys by their click action, with no finger on them: a touch leaves a ripple Android times itself, outside
+        // the test's clock, and it showed under the menu's blur.
+        // https://developer.android.com/reference/kotlin/androidx/compose/ui/test/package-summary#performSemanticsAction
+        listOf("1", "Divide", "7", "Equals").forEach {
+            compose.onNodeWithContentDescription(it).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        rest()
+        // Robolectric draws no frame of its own: the menu lifts what was drawn, and a phone has always drawn the page.
+        compose.onRoot().captureToImage()
         compose.onNodeWithTag("field").performTouchInput { longClick() }
         rest()
     })

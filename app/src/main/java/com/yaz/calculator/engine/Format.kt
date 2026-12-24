@@ -1,5 +1,8 @@
 package com.yaz.calculator.engine
 
+import android.icu.number.NumberFormatter
+import android.icu.text.DecimalFormat
+import android.icu.text.NumberFormat
 import com.hp.creals.Msd
 import java.text.DecimalFormatSymbols
 import java.util.Currency
@@ -104,8 +107,26 @@ class NumberStyle(
     /** The grouping shown, null when the user turned it off. */
     val group: Char?,
     /** The language's grouping mark, read in what is pasted even when not shown. */
-    private val localGroup: Char
+    private val localGroup: Char,
+    /** The language's group sizes: the first before the decimal mark, then every other (12,34,567 in India). */
+    private val grouping1: Int = 3,
+    private val grouping2: Int = 3,
+    /** How many digits stand before the first mark at least: 2 in Spanish, where 1234 stays bare. */
+    private val minGrouping: Int = 1
 ) {
+
+    /** Whether a mark follows the digit at [position], counted from the last whole one; [upperDisplayMagnitude] is the first one's. */
+    // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/number/Grouper.java#groupAtPosition
+    private fun groupAtPosition(position: Int, upperDisplayMagnitude: Int): Boolean {
+        if (grouping1 == -1 || grouping1 == 0) {
+            // Either -1 or 0 means "no grouping"
+            return false
+        }
+        val beyond = position - grouping1
+        return beyond >= 0 &&
+            (beyond % grouping2) == 0 &&
+            upperDisplayMagnitude - grouping1 + 1 >= minGrouping
+    }
 
     /** Where a grouping mark goes in [text]: before each of these indices, from the left. */
     fun groupsIn(text: CharSequence): List<Int> {
@@ -118,9 +139,8 @@ class NumberStyle(
             while (j < text.length && text[j].isDigit()) j++
             val before = if (i > 0) text[i - 1] else ' '
             val exponent = before == Sym.EXP || before == Sym.MINUS && i > 1 && text[i - 2] == Sym.EXP
-            if (before != Sym.POINT && !exponent && j - i > 3) {
-                var k = j - 3
-                while (k > i) { at += k; k -= 3 }
+            if (before != Sym.POINT && !exponent) {
+                for (position in 1 until j - i) if (groupAtPosition(position, j - i - 1)) at += j - position
             }
             i = j
         }
@@ -267,7 +287,30 @@ class NumberStyle(
     companion object {
         fun of(locale: Locale, grouping: Boolean): NumberStyle {
             val symbols = DecimalFormatSymbols.getInstance(locale)
-            return NumberStyle(symbols.decimalSeparator, if (grouping) symbols.groupingSeparator else null, symbols.groupingSeparator)
+            val (grouping1, grouping2) = forProperties(NumberFormat.getInstance(locale) as? DecimalFormat)
+            return NumberStyle(
+                symbols.decimalSeparator, if (grouping) symbols.groupingSeparator else null, symbols.groupingSeparator,
+                grouping1, grouping2, getMinGroupingForLocale(locale)
+            )
+        }
+
+        /** The locale's two group sizes: 3 and 2 in India, 3 and 3 almost everywhere. */
+        // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/number/Grouper.java#forProperties
+        private fun forProperties(properties: DecimalFormat?): Pair<Int, Int> {
+            if (properties == null || !properties.isGroupingUsed) return 3 to 3
+            var grouping1 = properties.groupingSize
+            var grouping2 = properties.secondaryGroupingSize
+            grouping1 = if (grouping1 > 0) grouping1 else if (grouping2 > 0) grouping2 else grouping1
+            grouping2 = if (grouping2 > 0) grouping2 else grouping1
+            return grouping1 to grouping2
+        }
+
+        /** The locale's minimum grouping digits, 1 or 2 in CLDR. */
+        // https://raw.githubusercontent.com/unicode-org/icu/main/icu4j/main/core/src/main/java/com/ibm/icu/impl/number/Grouper.java#getMinGroupingForLocale
+        // Android keeps the resource to itself: ICU's own formatter is asked whether it marks a thousand.
+        private fun getMinGroupingForLocale(locale: Locale): Int {
+            val result: String? = NumberFormatter.withLocale(locale)?.format(1000L)?.toString()
+            return if (result != null && result.all(Char::isDigit)) 2 else 1
         }
     }
 }

@@ -58,6 +58,9 @@ class ConvertViewModel(private val settings: SettingsStore, val rates: Rates) : 
         private set
     var room by mutableIntStateOf(16)
         private set
+    /** The units kept at the top of the current category's list, in the order they were kept. */
+    var favorites by mutableStateOf(emptyList<String>())
+        private set
 
     private val calc = Calc()
     private var job: Job? = null
@@ -120,8 +123,19 @@ class ConvertViewModel(private val settings: SettingsStore, val rates: Rates) : 
         convert(input.text.toString(), rates.table.value)
     }
 
-    /** The units of the current category, as listed: currencies by their names in the user's language. */
-    fun choices(): List<Choice> = when (category) {
+    /** Keeps a unit at the top of its list, or lets it go. */
+    // https://raw.githubusercontent.com/sadellie/unitto/master/core/data/src/commonMain/kotlin/com/sadellie/unitto/core/data/converter/UnitsRepository.kt#favorite
+    fun favorite(id: String) {
+        val isFavorite = id in favorites
+        favorites = if (isFavorite) favorites - id else favorites + id
+        settings.update { it.copy(convertFavorites = it.convertFavorites + (category.name to favorites)) }
+    }
+
+    /** The current category's list, the kept units first, the rest in its usual order. */
+    fun choices(): List<Choice> = units().sortedBy { c -> favorites.indexOf(c.id).let { if (it < 0) favorites.size else it } }
+
+    /** The units of the current category in their usual order: currencies by their names in the user's language. */
+    private fun units(): List<Choice> = when (category) {
         Category.CURRENCY -> {
             val table = rates.table.value?.rates ?: emptyMap()
             table.keys.mapNotNull { code -> runCatching { Currency.getInstance(code) }.getOrNull() }
@@ -143,6 +157,8 @@ class ConvertViewModel(private val settings: SettingsStore, val rates: Rates) : 
     private fun localCurrency(): String? = runCatching { Currency.getInstance(locale).currencyCode }.getOrNull()
 
     private fun pickUnits() {
+        // An id that names no unit any more is dropped.
+        favorites = settings.current.convertFavorites[category.name].orEmpty().distinct().filter { choice(it) != null }
         val kept = settings.current.convertUnits[category.name]
         if (kept != null && kept.size == 2) {
             from = kept[0]

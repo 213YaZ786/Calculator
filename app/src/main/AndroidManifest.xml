@@ -51,6 +51,28 @@
             </intent-filter>
         </activity>
 
+        <!-- "Calculate" in the text selection of any app (PROCESS_TEXT), as a glass panel over the app. Its own task
+             affinity: a launcher that adds FLAG_ACTIVITY_NEW_TASK would otherwise bring the main screen up behind it.
+             https://raw.githubusercontent.com/213YaZ786/Language/main/app/src/main/AndroidManifest.xml -->
+        <activity
+            android:name=".processtext.ProcessTextActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:label="@string/process_text_label"
+            android:theme="@style/Theme.Calculator.Panel"
+            android:excludeFromRecents="true"
+            android:launchMode="standard"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter
+                android:icon="@mipmap/ic_launcher"
+                android:label="@string/process_text_label">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <action android:name="android.intent.action.PROCESS_TEXT_READONLY" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- The tile in Quick Settings: opens the app, nothing more. Only the system binds it. -->
         <service
             android:name=".CalculatorTile"

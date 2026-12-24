@@ -16,7 +16,11 @@ A calculator for Android. No account, no tracking, no ads.
   the day's rates kept for use offline. Type an expression as the amount.
 - Sheets: lines of words and numbers worked out as you type, names
   (rent = 800), labels (Food: 320.50), totals; sealed on the phone.
-- Numbers written the way your language writes them.
+- "Calculate" on the text you select in any app: the result over it, to
+  copy, to put in its place or to open in the calculator or a new sheet.
+- A star keeps the units and currencies you use at the top of the list.
+- Numbers written the way your language writes them: 12,34,567 in India,
+  1.234.567 in Germany.
 - A Quick Settings tile, icon shortcuts, a hardware keyboard.
 
 ## Credits
@@ -29,6 +33,11 @@ A calculator for Android. No account, no tracking, no ads.
   GPL-3.0, from GeoGebra's mirror, with GMP and MPFR (LGPL-3.0).
 - Numerical methods: Hipparchus, Apache License 2.0.
 - Exchange rates: exchange-api by Fawaz Ahmed, public domain.
+- Units kept at the top of the converter: Unitto by Elshan Agaev, GPL-3.0.
+- "Calculate" on the selected text: offline-translator by David Ventura,
+  GPL-3.0.
+- Characters dropped from a paste: Calculator by Pixelabs, MIT License.
+- Digits grouped by language: ICU, Unicode License V3.
 - Icons: Material Icons by Google, Apache License 2.0.
 
 GPL-3.0 for the whole.
