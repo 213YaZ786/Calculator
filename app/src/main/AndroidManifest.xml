@@ -10,7 +10,18 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- The note after an update and while one downloads. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Store's door (update kit, StoreLink): the app tells Store when it opens and when the user leaves it.
+         https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/AndroidManifest.xml#application -->
+    <uses-permission android:name="com.yaz.store.permission.DOOR" />
 
+    <!-- Store, our installer, seen without QUERY_ALL_PACKAGES. -->
+    <queries>
+        <package android:name="com.yaz.store" />
+    </queries>
+
+    <!-- intentMatchingFlags: another app's explicit intent must match the component's filter. The app's own intents
+         and PendingIntents (shortcuts, tile, update notice, Giac's bind) are not checked.
+         https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/AndroidManifest.xml#application -->
     <application
         android:name=".CalculatorApplication"
         android:allowBackup="true"
@@ -24,6 +35,7 @@
         android:enableOnBackInvokedCallback="false"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:intentMatchingFlags="enforceIntentFilter"
         android:memtagMode="sync">
 
         <activity

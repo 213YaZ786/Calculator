@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
-import com.yaz.calculator.ui.component.sink
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -51,6 +50,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import androidx.compose.material3.Surface
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import com.yaz.calculator.ui.component.StartRevealOverlay
+import com.yaz.calculator.ui.component.StartRevealState
+import com.yaz.calculator.ui.component.startRevealHole
+import com.yaz.calculator.ui.glass.glassGround
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -91,7 +97,6 @@ sealed interface Asked {
 }
 
 object Routes {
-    const val WELCOME = "welcome"
     const val MAIN = "main"
     const val SETTINGS = "settings"
     const val SHEET = "sheet/{id}"
@@ -115,37 +120,91 @@ fun CalculatorApp(asked: MutableState<Asked?>) {
                 mode = Mode.SHEETS
                 // With the app closed: the sheet is made once the others are read.
                 sheets.loaded.first { it }
-                nav.navigate(Routes.sheet(sheets.create().id))
+                // The sheets not read: the list's own page says so.
+                if (!sheets.isError.value) nav.navigate(Routes.sheet(sheets.create().id))
             }
             null -> Unit
         }
         asked.value = null
     }
 
-    NavHost(nav, startDestination = if (settings.welcomeSeen) Routes.MAIN else Routes.WELCOME) {
-        composable(Routes.WELCOME) {
-            WelcomeScreen(onStart = {
-                store.update { it.copy(welcomeSeen = true) }
-                nav.navigate(Routes.MAIN) { popUpTo(Routes.WELCOME) { inclusive = true } }
-            })
-        }
+    NavHost(nav, startDestination = Routes.MAIN) {
         composable(Routes.MAIN) {
-            MainScreen(nav, style, mode) { mode = it }
-            UpdatePrompt(settings.updates, BuildConfig.VERSION_NAME)
+            Main(nav, style, mode) { mode = it }
         }
-        // Settings > Guide: the welcome again, its end leading home (Store's StoreApp: navigate to SETUP, popUpTo(HOME) inclusive).
         composable(Routes.SETTINGS) {
-            SettingsScreen(
-                onBack = { nav.popBackStack() },
-                onGuide = { nav.navigate(Routes.WELCOME) { popUpTo(Routes.MAIN) { inclusive = true } } }
-            )
+            ReadableScroll { SettingsScreen(onBack = { nav.popBackStack() }) }
         }
         composable(Routes.SHEET) { entry ->
             val id = entry.arguments?.getString("id").orEmpty()
-            SheetScreen(id, style, onBack = { nav.popBackStack() })
+            ReadableScroll { SheetScreen(id, style, onBack = { nav.popBackStack() }) }
         }
     }
     PlainBack(nav)
+}
+
+/**
+ * The three places, the guide over them until closed, and the app opening from the Start button.
+ * https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/navigation/ContactsApp.kt#Main
+ * not ported: Main's list, wide list and page, add button and glass backdrop (platform: the calculator's own three places)
+ */
+@Composable
+private fun Main(nav: NavHostController, style: NumberStyle, mode: Mode, onMode: (Mode) -> Unit) {
+    val store: SettingsStore = koinInject()
+    var showWelcome by rememberSaveable { mutableStateOf(!store.current.welcomeSeen) }
+    val settings by store.settings.collectAsState()
+    // Settings > Guide asks for the welcome pages again: the button then reads Done.
+    var reopened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.welcomeSeen) {
+        if (!settings.welcomeSeen) {
+            if (!showWelcome) reopened = true
+            showWelcome = true
+        }
+    }
+    if (!showWelcome) UpdatePrompt(settings.updates, BuildConfig.VERSION_NAME)
+
+    Box(Modifier.fillMaxSize()) {
+        // Not drawn under the guide, so TalkBack and the keyboard never reach what is hidden.
+        if (!showWelcome) MainScreen(nav, style, mode, onMode)
+        // The guide stays drawn while the app opens from the Start button outward. Not saved: a turn of the screen ends it.
+        val startReveal = remember { StartRevealState() }
+        var revealing by remember { mutableStateOf(false) }
+        LaunchedEffect(revealing) {
+            if (revealing) startReveal.startRipple { revealing = false }
+        }
+
+        // [origin] is the Start button's centre, null when the guide closes any other way (back).
+        fun closeWelcome(origin: Offset? = null) {
+            showWelcome = false
+            reopened = false
+            if (!store.current.welcomeSeen) store.update { it.copy(welcomeSeen = true) }
+            if (origin != null && origin != Offset.Unspecified) {
+                startReveal.origin = origin
+                startReveal.currentPlayTime = 0f
+                revealing = true
+            }
+        }
+        BackHandler(enabled = showWelcome) { closeWelcome() }
+
+        // Above the app. A Surface also stops touches from reaching the screen underneath.
+        if (showWelcome || revealing) {
+            // Opaque over the app, with the page's ground and its ambient light. While the reveal runs, a hole opens in it.
+            Surface(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (revealing) Modifier.startRevealHole(startReveal) else Modifier)
+                    .glassGround(LocalGlass.current, MaterialTheme.colorScheme.background),
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onBackground
+            ) {
+                Readable {
+                    WelcomeScreen(reopened = reopened, onStart = { origin -> closeWelcome(origin) })
+                }
+            }
+        }
+        // The sparkle ripple over the guide and the app, gone with the reveal.
+        if (revealing) StartRevealOverlay(startReveal)
+    }
 }
 
 @Composable
@@ -184,12 +243,17 @@ private fun MainScreen(nav: NavHostController, style: NumberStyle, mode: Mode, o
                 )
             }
         ) { padding ->
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val resize = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+            val shade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedContentSamples.kt#SimpleAnimatedContentSample
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
                     val forward = targetState.ordinal > initialState.ordinal
-                    (slideInHorizontally { if (forward) it / 3 else -it / 3 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { if (forward) -it / 3 else it / 3 } + fadeOut())
+                    ((slideInHorizontally(slide) { if (forward) it / 3 else -it / 3 } + fadeIn(shade)) togetherWith
+                        (slideOutHorizontally(slide) { if (forward) -it / 3 else it / 3 } + fadeOut(shade)))
+                        .using(SizeTransform { _, _ -> resize })
                 },
                 label = "mode"
             ) { m ->
@@ -214,7 +278,7 @@ private fun ModeSwitch(mode: Mode, onMode: (Mode) -> Unit) {
     // The chosen place's drop of accent slides from one to the other.
     val at by androidx.compose.animation.core.animateFloatAsState(
         Mode.entries.indexOf(mode).toFloat(),
-        androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f),
+        MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "tab"
     )
     FloatingPane(shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
@@ -234,7 +298,6 @@ private fun ModeSwitch(mode: Mode, onMode: (Mode) -> Unit) {
                         Modifier
                             .weight(1f)
                             .height(TAB_HEIGHT)
-                            .sink(0.92f)
                             .clip(CircleShape)
                             .clickable(role = Role.Tab) {
                                 if (!on) {
@@ -247,12 +310,11 @@ private fun ModeSwitch(mode: Mode, onMode: (Mode) -> Unit) {
                         verticalArrangement = Arrangement.Center
                     ) {
                         // Icons alone, large enough to read at a glance; the name stays for TalkBack.
-                        val grow by androidx.compose.animation.core.animateFloatAsState(if (on) 1.12f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f), label = "grow")
                         Icon(
                             m.icon,
                             contentDescription = null,
                             tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp).graphicsLayer { scaleX = grow; scaleY = grow }
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                 }

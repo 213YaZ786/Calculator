@@ -1,8 +1,8 @@
 package com.yaz.calculator.feature.calc
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,7 +39,8 @@ import com.yaz.calculator.engine.Base
 import com.yaz.calculator.engine.ProgExpr
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
-import com.yaz.calculator.ui.component.sink
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
 import com.yaz.calculator.ui.icon.AppIcons
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloat
@@ -57,24 +58,32 @@ fun ProgrammerDisplay(vm: CalcViewModel, modifier: Modifier = Modifier, chip: Bo
     val haptics = rememberHaptics()
     val measurer = rememberTextMeasurer()
     val value = remember(vm.prog) { runCatching { vm.prog.value() }.getOrNull() }
-    BoxWithConstraints(modifier.padding(horizontal = 20.dp)) {
+    BoxWithConstraints(modifier) {
         val width = maxWidth
+        // The line the four base rows leave to the number above them.
+        val line = maxHeight - 48.dp * Base.entries.size
         if (chip) ZoneSurface(
             shape = CircleShape,
             accent = true,
             onClick = { feelIt(haptics, vm.toggleProgrammer()) },
-            modifier = Modifier.align(Alignment.TopStart).padding(top = 4.dp).sink(0.9f)
+            modifier = Modifier.align(Alignment.TopStart).padding(top = 4.dp)
         ) {
             Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Programmer", style = MaterialTheme.typography.labelLarge)
                 Icon(AppIcons.Close, contentDescription = "Back to the calculator", modifier = Modifier.size(18.dp))
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        // Short of room, the four bases stay in view and the number above them is scrolled to.
+        Column(
+            Modifier.align(Alignment.BottomEnd).fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true),
+            horizontalAlignment = Alignment.End
+        ) {
             val written = vm.prog.written(vm.base).ifEmpty { "0" }
             val room = with(androidx.compose.ui.platform.LocalDensity.current) { width.roundToPx() }
             val measured = measurer.measure(written, TextStyle(fontSize = 56.sp)).size.width
-            val size = if (measured <= room) 56f else (56f * room * 0.97f / measured).coerceAtLeast(28f)
+            val wide = if (measured <= room) 56f else 56f * room * 0.97f / measured
+            val tall = with(androidx.compose.ui.platform.LocalDensity.current) { (line / 1.2f).toSp().value }
+            val size = minOf(wide, tall).coerceAtLeast(28f)
             Text(
                 written,
                 style = TextStyle(fontSize = size.sp, lineHeight = (size * 1.12f).sp, textAlign = TextAlign.End, fontWeight = FontWeight.Light),
@@ -83,11 +92,10 @@ fun ProgrammerDisplay(vm: CalcViewModel, modifier: Modifier = Modifier, chip: Bo
             )
             // CAFEBABE (Java's class files) and DEADBEEF: a cup of coffee, steaming.
             if (value == 0xCAFEBABEL || value == 0xDEADBEEFL) Coffee()
-            vm.progError?.let {
-                Text(errorText(it), style = MaterialTheme.typography.titleMedium, color = colors.error)
-            }
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (b in Base.entries) BaseRow(b, value, chosen = b == vm.base) {
+            // An error is said where the result is, in the chosen base's row: nothing moves.
+            val error = vm.progError?.let(::errorText)
+            Column(Modifier.fillMaxWidth()) {
+                for (b in Base.entries) BaseRow(b, value, chosen = b == vm.base, error = error.takeIf { b == vm.base }) {
                     haptics.tick()
                     vm.base = b
                 }
@@ -97,18 +105,19 @@ fun ProgrammerDisplay(vm: CalcViewModel, modifier: Modifier = Modifier, chip: Bo
 }
 
 @Composable
-private fun BaseRow(base: Base, value: Long?, chosen: Boolean, onClick: () -> Unit) {
+private fun BaseRow(base: Base, value: Long?, chosen: Boolean, error: String?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val ink by animateColorAsState(if (chosen) colors.primary else colors.onSurfaceVariant, label = "base")
+    val ink = if (chosen) colors.primary else colors.onSurfaceVariant
     Row(
         Modifier
             .fillMaxWidth()
-            .sink(0.97f)
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.large)
             .semantics(mergeDescendants = true) {
                 role = Role.Tab
                 selected = chosen
             }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -123,14 +132,14 @@ private fun BaseRow(base: Base, value: Long?, chosen: Boolean, onClick: () -> Un
             }
         }
         Text(
-            value?.let { ProgExpr.show(it, base) } ?: "",
+            error ?: value?.let { ProgExpr.show(it, base) } ?: "",
             style = TextStyle(
                 fontSize = 17.sp,
                 textAlign = TextAlign.End,
-                fontFamily = if (base == Base.BIN) FontFamily.Monospace else FontFamily.Default,
+                fontFamily = if (base == Base.BIN && error == null) FontFamily.Monospace else FontFamily.Default,
                 fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal
             ),
-            color = if (chosen) colors.onSurface else colors.onSurfaceVariant,
+            color = if (error != null) colors.error else if (chosen) colors.onSurface else colors.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
     }
@@ -177,7 +186,8 @@ fun programmerKeys(vm: CalcViewModel): List<List<KeyDef?>> {
 @Composable
 private fun Coffee() {
     val pop = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f)) }
+    val popping = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(Unit) { pop.animateTo(1f, popping) }
     val steam = androidx.compose.animation.core.rememberInfiniteTransition(label = "steam")
     val rise by steam.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "rise")
     val colors = MaterialTheme.colorScheme

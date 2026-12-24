@@ -187,15 +187,9 @@ class CalcViewModel(private val ledger: Ledger, private val settings: SettingsSt
     var advanced by mutableStateOf(false)
         private set
 
-    /** Openings of the advanced mode, and those whose gold sweep has played. */
-    var advancedOpenings by mutableIntStateOf(0)
-        private set
-    var advancedPlayed = 0
-
     fun toggleAdvanced(): Feel {
         cancelIfEvaluating()
         advanced = !advanced
-        if (advanced) advancedOpenings++
         return Feel.DONE
     }
 

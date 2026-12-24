@@ -1,10 +1,10 @@
 package com.yaz.calculator
 
-import android.app.PendingIntent
 import android.content.Intent
-import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 
 /** The Quick Settings tile: one tap opens the calculator. It holds no state and runs nothing. */
 class CalculatorTile : TileService() {
@@ -18,11 +18,8 @@ class CalculatorTile : TileService() {
 
     override fun onClick() {
         val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
-        } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(open)
-        }
+        // Android 14 takes a PendingIntent, older ones the Intent: androidx picks, the PendingIntent immutable.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core/src/main/java/androidx/core/service/quicksettings/TileServiceCompat.java#startActivityAndCollapse
+        TileServiceCompat.startActivityAndCollapse(this, PendingIntentActivityWrapper(this, 0, open, 0, false))
     }
 }

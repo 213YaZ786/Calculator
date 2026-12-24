@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,12 +74,13 @@ fun FigureView(
     val scope = rememberCoroutineScope()
     val home = remember(figure) { figure.frame() }
     var box by remember(key) { mutableStateOf(home) }
+    val gliding = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(figure) {
         if (!instant) { box = home; return@LaunchedEffect }
         // A slider's run: the window glides to the new figure.
         val from = box
         val glide = Animatable(0f)
-        glide.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) {
+        glide.animateTo(1f, gliding) {
             val t = value.toDouble()
             box = Box2(from.xMin + (home.xMin - from.xMin) * t, from.xMax + (home.xMax - from.xMax) * t, from.yMin + (home.yMin - from.yMin) * t, from.yMax + (home.yMax - from.yMax) * t)
         }
@@ -97,12 +97,12 @@ fun FigureView(
     val palette = curveColors(colors.primary)
     val ink = colors.onSurface
     val measurer = rememberTextMeasurer()
-    val label = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
+    val label = TextStyle(fontSize = 14.sp, color = colors.onSurfaceVariant)
     val grid = colors.outlineVariant.copy(alpha = 0.5f)
     val axis = colors.onSurfaceVariant
     val paper = colors.surface
-    ZoneSurface(shape = RoundedCornerShape(24.dp), modifier = modifier.fillMaxWidth().height(height)) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = modifier.fillMaxWidth().height(height)) {
+        Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraLarge)) {
             Canvas(
                 Modifier.fillMaxSize()
                     .semantics { contentDescription = "Figure" }

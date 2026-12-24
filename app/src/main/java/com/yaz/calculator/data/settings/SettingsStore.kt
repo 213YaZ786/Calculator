@@ -4,6 +4,7 @@ import android.content.Context
 import com.yaz.calculator.core.common.writeTextAtomically
 import com.yaz.calculator.core.update.UpdateMode
 import com.yaz.calculator.engine.Fractions
+import com.yaz.calculator.ui.component.OneHandedMode
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,11 @@ data class Settings(
     val glass: Boolean = true,
     /** Multiplier on every text style, one of the steps in ui.theme.TEXT_SCALES. */
     val textScale: Float = 1f,
+    /**
+     * Left-handed: the side of the thumb's buttons, the right hand's (END) until switched.
+     * https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/ime/onehanded/OneHandedMode.kt#OneHandedMode
+     */
+    val oneHandedMode: OneHandedMode = OneHandedMode.END,
     /** The first launch page was closed. */
     val welcomeSeen: Boolean = false,
     /** The app's picture in the recent apps screen stays blank. */

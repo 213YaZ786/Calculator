@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug builds only: a way for tests to feed a local APK to the update path. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The debug Store is a separate package, invisible without its own line.
+         https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/debug/AndroidManifest.xml#queries -->
+    <uses-permission android:name="com.yaz.store.debug.permission.DOOR" />
+    <queries>
+        <package android:name="com.yaz.store.debug" />
+    </queries>
     <application>
         <receiver
             android:name="com.yaz.calculator.DebugUpdateReceiver"

@@ -1,13 +1,16 @@
 package com.yaz.calculator.feature.sheet
 
-import com.yaz.calculator.ui.component.sink
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
+import com.yaz.calculator.ui.component.PageGutter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,7 +111,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import androidx.compose.foundation.horizontalScroll
 import com.yaz.calculator.engine.Fractions
 import com.yaz.calculator.feature.calc.fitSize
 import kotlinx.coroutines.flow.collectLatest
@@ -223,7 +225,6 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
         top = {
             FloatingTop(
                 sheet?.title?.takeIf { it.isNotEmpty() } ?: "New sheet",
-                leading = { FloatingAction(AppIcons.ArrowBack, "Back", onBack) },
                 trailing = {
                     Box(menu.tracker) {
                         FloatingAction(AppIcons.More, "More", onClick = { menu.open() })
@@ -252,14 +253,18 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                     .padding(horizontal = LocalReadableInset.current)
             ) {
                 Spacer(Modifier.height(padding.calculateTopPadding() + 8.dp))
-                ZoneSurface(shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                // A line is as tall as a touch target at least, so that each result can be touched.
+                // And holds a result that takes two lines at its smallest.
+                val lineStyle = LINE.copy(lineHeight = with(density) { maxOf(LINE.lineHeight.toPx(), 48.dp.toPx(), (RESULT_MIN * 1.2f).toPx() * 2).toSp() })
+                val drawnStyle = LocalTextStyle.current.merge(lineStyle)
+                ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter)) {
                     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(horizontal = 18.dp, vertical = 16.dp)) {
                         val resultWidth = maxWidth * 0.36f
                         Row(Modifier.fillMaxWidth()) {
                             BasicTextField(
                                 state = state,
                                 lineLimits = TextFieldLineLimits.MultiLine(),
-                                textStyle = LINE.copy(color = colors.onSurface),
+                                textStyle = lineStyle.copy(color = colors.onSurface),
                                 cursorBrush = SolidColor(colors.primary),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 onTextLayout = { result -> layout = result() },
@@ -292,7 +297,7 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                                     }
                                                 }
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(MaterialTheme.shapes.small)
                                                 .clickable(onClickLabel = if (shown.fractal) "Show the Mandelbrot set" else "Show the graph") {
                                                     haptics.tick()
                                                     if (shown.fractal) fractal = true else graphing = true
@@ -300,21 +305,16 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                         ) {
                                             Icon(AppIcons.ShowChart, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text(shown.text, style = LINE.copy(fontWeight = FontWeight.Medium), color = colors.primary)
+                                            Text(shown.text, style = lineStyle.copy(fontWeight = FontWeight.Medium), color = colors.primary)
                                         } else {
                                             val result = shownText(shown, style)
-                                            // Source: ExactCalculator's CalculatorResult scrolls a result longer than its line and never cuts it
-                                            // (https://github.com/LineageOS/android_packages_apps_ExactCalculator/blob/lineage-22.2/app/src/main/java/com/android/calculator2/CalculatorResult.java);
-                                            // the size is the calculator's fitSize, the largest that holds the column.
-                                            val size = fitSize(measurer, result, with(density) { resultWidth.roundToPx() }, LINE.fontSize, 11.sp)
-                                            val scroll = rememberScrollState()
-                                            LaunchedEffect(result) { scroll.scrollTo(0) }
+                                            // The size is the calculator's fitSize, the largest that holds the column; a result
+                                            // too long at the smallest goes on under itself, never cut.
+                                            val size = fitSize(measurer, result, with(density) { resultWidth.roundToPx() }, LINE.fontSize, RESULT_MIN, drawnStyle.copy(fontWeight = FontWeight.Bold))
                                             Text(
                                             result,
-                                            style = LINE.copy(fontSize = size, textAlign = TextAlign.End, fontWeight = if (shown.total) FontWeight.Bold else FontWeight.Medium),
+                                            style = drawnStyle.copy(fontSize = size, lineHeight = size * 1.2f, textAlign = TextAlign.End, fontWeight = if (shown.total) FontWeight.Bold else FontWeight.Medium),
                                             color = colors.primary,
-                                            maxLines = 1,
-                                            softWrap = false,
                                             modifier = Modifier
                                                 .layout { measurable, constraints ->
                                                     val placeable = measurable.measure(constraints)
@@ -324,13 +324,12 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                                     }
                                                 }
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(MaterialTheme.shapes.small)
                                                 .clickable(onClickLabel = "Copy") {
                                                     haptics.done()
                                                     val text = shownText(shown.copy(text = shown.text.removeSuffix("…"), exact = null), style)
                                                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
                                                 }
-                                                .horizontalScroll(scroll)
                                             )
                                         }
                                     }
@@ -341,7 +340,7 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                         if (state.text.isEmpty()) {
                             Text(
                                 "Rent = 800\nFood: 320.50\nTotal",
-                                style = LINE,
+                                style = lineStyle,
                                 color = colors.onSurfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(end = resultWidth)
                             )
@@ -351,21 +350,23 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                 Spacer(Modifier.height(24.dp))
             }
             // The signs a phone keyboard keeps on its second page, over it.
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#ExpandShrinkVerticallySample
+            val motion = MaterialTheme.motionScheme
             AnimatedVisibility(
                 visible = WindowInsets.isImeVisible,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
+                enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
             ) {
                 // Nine in a row while the measured signs fit at this font scale, else balanced rows: FlowRow
                 // with maxItemsInEachRow and weight (https://developer.android.com/develop/ui/compose/layouts/flow),
                 // the count from AdvancedScreen's balancedPerRow (SMS's PersonActions.perRowFor).
                 val signWidth = measuredWidth(SIGNS, TextStyle(fontSize = 20.sp)) + 16.dp
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = PageGutter + LocalReadableInset.current, vertical = 6.dp)) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    maxItemsInEachRow = balancedPerRow(SIGNS.size, maxOf(signWidth, 44.dp), maxWidth, 6.dp)
+                    maxItemsInEachRow = balancedPerRow(SIGNS.size, maxOf(signWidth, 48.dp), maxWidth, 6.dp)
                 ) {
                     SIGNS.forEach { sign ->
                         ZoneSurface(
@@ -378,7 +379,7 @@ fun SheetScreen(id: String, style: NumberStyle, onBack: () -> Unit) {
                                     selection = TextRange(at.min + sign.length)
                                 }
                             },
-                            modifier = Modifier.weight(1f).fillMaxRowHeight().heightIn(min = 44.dp).sink(0.86f).semantics { contentDescription = sign }
+                            modifier = Modifier.weight(1f).fillMaxRowHeight().heightIn(min = 48.dp).semantics { contentDescription = sign }
                         ) {
                             Box(contentAlignment = Alignment.Center) { Text(sign, fontSize = 20.sp, color = colors.primary) }
                         }
@@ -471,6 +472,14 @@ private fun shareText(text: String, results: List<Shown?>, style: NumberStyle): 
         if (r != null && line.isNotBlank()) "$line  →  ${shownText(r.copy(text = r.text.removeSuffix("…"), exact = null), style)}" else line
     }.joinToString("\n")
 
-private val LINE = TextStyle(fontSize = 18.sp, lineHeight = 30.sp)
+// Every line the same height, its text in its own direction (an Arabic sheet).
+private val LINE = TextStyle(
+    fontSize = 18.sp,
+    lineHeight = 30.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    textDirection = TextDirection.Content
+)
+/** A result is never drawn smaller. */
+private val RESULT_MIN = 14.sp
 private val SIGNS = listOf("+", "−", "×", "÷", "=", "(", ")", "%", "^")
 private const val SHEET_MS = 3_000L

@@ -1,18 +1,14 @@
 package com.yaz.calculator.feature.calc
 
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
-import com.yaz.calculator.ui.component.sink
 import android.content.ClipData
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,15 +117,21 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
     // the expression follows the finger a little and springs back.
     val nudge = remember { androidx.compose.animation.core.Animatable(0f) }
     val swipeScope = androidx.compose.runtime.rememberCoroutineScope()
-    // A paste holding what means nothing here is refused whole: the field shakes.
+    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // A paste holding what means nothing here is refused whole: the field shakes, as ApiDemos' shake: a translate from 0
+    // to 10 dp through cycle_7 (CycleInterpolator: sin(2 pi cycles t)) for its duration.
+    // https://raw.githubusercontent.com/LineageOS/android_development/lineage-23.0/samples/ApiDemos/res/anim/shake.xml#translate
+    val translate = remember { androidx.compose.animation.core.Animatable(0f) }
+    val toXDelta = 10.dp
     val input = remember(vm, style) {
         InputTransformation {
             val inserted = cleanIn(this, style)
             if (inserted == null) {
                 feelIt(swipeHaptics, Feel.REJECT)
                 swipeScope.launch {
-                    nudge.snapTo(with(density) { 16.dp.toPx() })
-                    nudge.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f))
+                    translate.snapTo(0f)
+                    // https://raw.githubusercontent.com/LineageOS/android_development/lineage-23.0/samples/ApiDemos/res/anim/shake.xml#translate
+                    translate.animateTo(1f, tween(SHAKE_DURATION, easing = LinearEasing))
                 }
             } else if (changes.changeCount > 0) {
                 vm.cancelIfEvaluating()
@@ -145,8 +147,8 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                 var done = false
                 detectHorizontalDragGestures(
                     onDragStart = { travel = 0f; done = false },
-                    onDragEnd = { swipeScope.launch { nudge.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 600f)) } },
-                    onDragCancel = { swipeScope.launch { nudge.animateTo(0f) } }
+                    onDragEnd = { swipeScope.launch { nudge.animateTo(0f, settle) } },
+                    onDragCancel = { swipeScope.launch { nudge.animateTo(0f, settle) } }
                 ) { change, dx ->
                     change.consume()
                     travel += dx
@@ -157,7 +159,6 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                     }
                 }
             }
-            .padding(horizontal = 20.dp)
     ) {
         val width = maxWidth
         val room = maxHeight
@@ -167,7 +168,11 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
         LaunchedEffect(chars) { vm.measured(chars) }
 
         val shownText = style.show(vm.text.text.map { c -> if (Sym.isRef(c)) refs[c] ?: "…" else c.toString() }.joinToString(""))
+        // After "=" the result takes the formula's place at once, at the formula's own size for it, as onResult does.
+        // https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/src/com/android/calculator2/Calculator.java#onResult
         val size = fitSize(measurer, shownText, with(density) { width.roundToPx() }, MAX_SIZE, MIN_SIZE)
+        // A change of the field's height is followed on the scheme, so that what is above the result glides.
+        val follow = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
         val hasTrig = vm.text.text.contains("sin") || vm.text.text.contains("cos") || vm.text.text.contains("tan")
 
         Row(Modifier.align(Alignment.TopStart).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,10 +193,11 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
         ) {
             // 07734 turns upside down into hELLO; 213786 is the app's ⵣ, glowing.
             val egg = if (vm.evaluated) Eggs.word(vm.previous) else null
-            if (egg != null) EggWord(egg, size) else
-            CompositionLocalProvider(LocalClipboard provides spelling) {
+            if (egg != null) EggWord(egg, size) else CompositionLocalProvider(LocalClipboard provides spelling) {
                 InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
                     // Drawn again when a stored result's digits arrive: the field keeps its first rendering otherwise.
+                    // Its height is followed from outside, so that the new field glides from the old one's.
+                    Box(Modifier.fillMaxWidth().animateContentSize(follow)) {
                     key(refs) {
                     BasicTextField(
                         state = vm.text,
@@ -209,7 +215,7 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = with(density) { size.toDp() } * 1.2f)
-                            .graphicsLayer { translationX = nudge.value }
+                            .graphicsLayer { translationX = nudge.value + toXDelta.toPx() * kotlin.math.sin(2.0 * Math.PI * SHAKE_CYCLES * translate.value).toFloat() }
                             .focusRequester(focus)
                             .semantics { contentDescription = "Expression" }
                             .onPreviewKeyEvent { e ->
@@ -222,6 +228,7 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
                                 }
                             }
                     )
+                    }
                     }
                 }
             }
@@ -236,22 +243,22 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
             // The result in words (Calzy), asked from its actions: in the line under the
             // result when that line is empty, under it otherwise.
             val words = if (vm.evaluated && vm.inWords) remember(vm.text.text, vm.shown.toMap()) { vm.resultText()?.let(::inWords) } else null
-            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterEnd) {
-                AnimatedContent(targetState = line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "live") { text ->
-                    // The exact form ("= p/q") on one line, as large as fits and scrolled when it does not, never cut
-                    // (ExactCalculator's CalculatorResult: https://github.com/LineageOS/android_packages_apps_ExactCalculator/blob/lineage-22.2/app/src/main/java/com/android/calculator2/CalculatorResult.java).
-                    val exactLine = error == null && vm.evaluated && text != null
-                    val exactSize = if (exactLine) fitSize(measurer, text.orEmpty(), with(density) { width.roundToPx() }, RESULT_SIZE, 16.sp) else RESULT_SIZE
-                    val exactScroll = rememberScrollState()
-                    Text(
-                        text.orEmpty(),
-                        style = TextStyle(fontSize = exactSize, textAlign = TextAlign.End),
-                        color = if (error != null) colors.error else colors.onSurfaceVariant,
-                        maxLines = if (exactLine) 1 else 3,
-                        softWrap = !exactLine,
-                        modifier = Modifier.fillMaxWidth().then(if (exactLine) Modifier.horizontalScroll(exactScroll) else Modifier)
-                    )
-                }
+            // The line keeps the height of a full size result, whatever it holds: nothing moves when it changes.
+            Box(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, with(density) { RESULT_LINE.toDp() })), contentAlignment = Alignment.CenterEnd) {
+                // One line, as large as fits down to 16 sp. The exact form ("= p/q") is scrolled when it does not fit,
+                // never cut (ExactCalculator's CalculatorResult: https://github.com/LineageOS/android_packages_apps_ExactCalculator/blob/lineage-22.2/app/src/main/java/com/android/calculator2/CalculatorResult.java);
+                // an error that does not fit at 16 sp wraps.
+                val text = line.orEmpty()
+                val lineSize = fitSize(measurer, text, with(density) { width.roundToPx() }, RESULT_SIZE, 16.sp)
+                val exactScroll = rememberScrollState()
+                Text(
+                    text,
+                    style = TextStyle(fontSize = lineSize, textAlign = TextAlign.End),
+                    color = if (error != null) colors.error else colors.onSurfaceVariant,
+                    maxLines = if (error != null) 2 else 1,
+                    softWrap = error != null,
+                    modifier = Modifier.fillMaxWidth().then(if (error == null) Modifier.horizontalScroll(exactScroll) else Modifier)
+                )
                 if (line == null) Words(words)
             }
             if (line != null) Words(words)
@@ -264,7 +271,8 @@ fun Display(vm: CalcViewModel, style: NumberStyle, memoryOn: Boolean, modifier: 
 @Composable
 private fun EggWord(word: String, size: TextUnit) {
     val turn = remember(word) { androidx.compose.animation.core.Animatable(180f) }
-    LaunchedEffect(word) { turn.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 120f)) }
+    val spin = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(word) { turn.animateTo(0f, spin) }
     val glow = androidx.compose.animation.core.rememberInfiniteTransition(label = "egg")
     val breath by glow.animateFloat(8f, 28f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1200), androidx.compose.animation.core.RepeatMode.Reverse), label = "breath")
     val colors = MaterialTheme.colorScheme
@@ -284,9 +292,19 @@ private fun EggWord(word: String, size: TextUnit) {
 
 @Composable
 private fun Words(words: String?) {
-    AnimatedVisibility(words != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    // The words last shown stay while the line shrinks away.
+    var last by remember { mutableStateOf("") }
+    if (words != null) last = words
+    val extent = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#ExpandShrinkVerticallySample
+    AnimatedVisibility(
+        visible = words != null,
+        enter = expandVertically(animationSpec = extent),
+        exit = shrinkVertically(animationSpec = extent),
+    ) {
+        // Content that needs to appear/disappear goes here:
         Text(
-            words.orEmpty(),
+            words ?: last,
             style = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.End),
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -296,7 +314,7 @@ private fun Words(words: String?) {
 
 @Composable
 private fun Badge(text: String, label: String, onClick: () -> Unit) {
-    ZoneSurface(shape = CircleShape, accent = true, onClick = onClick, modifier = Modifier.sink(0.92f).semantics { contentDescription = label }) {
+    ZoneSurface(shape = CircleShape, accent = true, onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
         Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }
 }
@@ -304,12 +322,9 @@ private fun Badge(text: String, label: String, onClick: () -> Unit) {
 /** A round action under the result: copy, share, memory ([sign] instead of an icon: M). */
 @Composable
 fun ResultAction(icon: ImageVector?, label: String, sign: String? = null, onClick: () -> Unit) {
-    ZoneSurface(shape = CircleShape, modifier = Modifier.size(44.dp).sink(0.86f).semantics { contentDescription = label }, onClick = onClick) {
+    ZoneSurface(shape = CircleShape, modifier = Modifier.size(48.dp).semantics { contentDescription = label }, onClick = onClick) {
         Box(contentAlignment = Alignment.Center) {
-            // A changed icon (copy, then its tick) turns in, as the app's actions answer.
-            if (icon != null) AnimatedContent(icon, transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "icon") {
-                Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            }
+            if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             else Text(sign.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -324,9 +339,9 @@ fun errorText(error: CalcError): String = when (error) {
 }
 
 /** The largest size between [min] and [max] at which [text] holds on one line of [width]; long ones wrap at [min]. */
-internal fun fitSize(measurer: androidx.compose.ui.text.TextMeasurer, text: String, room: Int, max: TextUnit, min: TextUnit): TextUnit {
+internal fun fitSize(measurer: androidx.compose.ui.text.TextMeasurer, text: String, room: Int, max: TextUnit, min: TextUnit, style: TextStyle = TextStyle.Default): TextUnit {
     if (text.isEmpty()) return max
-    val measured = measurer.measure(text, TextStyle(fontSize = max), softWrap = false).size.width
+    val measured = measurer.measure(text, style.copy(fontSize = max), softWrap = false).size.width
     if (measured <= 0) return max
     return (max.value * (room * 0.97f / measured)).coerceIn(min.value, max.value).sp
 }
@@ -482,7 +497,12 @@ private class SpelledClipboard(private val base: Clipboard, private val spell: (
 }
 
 internal val RESULT_SIZE = 34.sp
+/** The result's line at full size. */
+private val RESULT_LINE = 41.sp
 /** The height kept under the expression for the actions row. */
 private val ACTIONS_ROOM = 56.dp
 private val MAX_SIZE = 64.sp
 private val MIN_SIZE = 34.sp
+/** shake.xml's duration, and cycle_7's cycles. */
+private const val SHAKE_DURATION = 1000
+private const val SHAKE_CYCLES = 7

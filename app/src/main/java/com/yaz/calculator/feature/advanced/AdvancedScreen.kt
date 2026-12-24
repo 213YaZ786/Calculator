@@ -1,19 +1,19 @@
 package com.yaz.calculator.feature.advanced
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -59,7 +58,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -100,7 +98,7 @@ import com.yaz.calculator.ui.component.rememberHaptics
 import com.yaz.calculator.ui.icon.AppIcons
 import kotlinx.coroutines.awaitCancellation
 
-/** The gold of the advanced mode's rim and keys, as the user asked. */
+/** The gold of the advanced mode's keys and chosen tab, as the user asked. */
 val Gold = Color(0xFFD4AF37)
 
 private val PAGE_ORDER = listOf(Page.CALC, Page.FUNCTIONS, Page.GRAPH, Page.TABLE, Page.STATS, Page.BASES, Page.PROGRAMS)
@@ -125,6 +123,7 @@ fun AdvancedScreen(
 ) {
     val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(Menu.NONE) }
+    val data by adv.data.collectAsState()
     // On the graph and the table the keys fold to their gold row: the screen takes the room, as the TI's GRAPH.
     // Writing a program takes the phone's keyboard: the keys fold away entirely then.
     val folded = !wide && (adv.page == Page.GRAPH || adv.page == Page.TABLE || adv.page == Page.PROGRAMS && adv.running == null && (adv.program == null || adv.showingScene))
@@ -132,19 +131,22 @@ fun AdvancedScreen(
     val hidden = adv.page == Page.PROGRAMS && (adv.editing != null || adv.running == null && adv.program?.fields?.getOrNull(adv.programField)?.kind == com.yaz.calculator.engine.programs.FieldKind.TEXT)
     // A program reading a function of x keeps the sin row, as the f(x) page does.
     val wantsFunctions = adv.page == Page.PROGRAMS && adv.running == null && adv.program?.fields?.any { it.kind == com.yaz.calculator.engine.programs.FieldKind.FUNCTION } == true
+    // A row of keys is never lower than a touch target, and the five rows of the pad keep it too.
+    val row = maxOf(keysHeight * 0.13f, 48.dp)
+    val pad = 48.dp * 5 + 8.dp * 4
     val keys: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            KeyGrid(listOf(goldRow(adv, onQuit) { menu = it }), Modifier.fillMaxWidth().height(keysHeight * 0.13f), gap = 8.dp)
+            KeyGrid(listOf(goldRow(adv, onQuit) { menu = it }), Modifier.fillMaxWidth().height(row), gap = 8.dp)
             if (folded) return@Column
             Spacer(Modifier.height(8.dp))
             if (adv.page == Page.BASES) {
-                KeyGrid(programmerBand(calc), Modifier.fillMaxWidth().height(keysHeight * 0.13f), gap = 8.dp, firstIndex = 5)
+                KeyGrid(programmerBand(calc), Modifier.fillMaxWidth().height(row), gap = 8.dp, firstIndex = 5)
                 Spacer(Modifier.height(8.dp))
                 KeyGrid(programmerKeys(calc), Modifier.fillMaxWidth().weight(1f), gap = 8.dp, firstIndex = 11)
             } else {
                 // A program takes numbers: no sin row, the room goes to its fields.
                 if (adv.page != Page.PROGRAMS && adv.page != Page.STATS || wantsFunctions) {
-                    KeyGrid(listOf(functionRow(calc, adv)), Modifier.fillMaxWidth().height(keysHeight * 0.13f), gap = 8.dp, firstIndex = 5)
+                    KeyGrid(listOf(functionRow(calc, adv)), Modifier.fillMaxWidth().height(row), gap = 8.dp, firstIndex = 5)
                     Spacer(Modifier.height(8.dp))
                 }
                 KeyGrid(mainKeys(calc, adv, style), Modifier.fillMaxWidth().weight(1f), gap = 8.dp, firstIndex = 10)
@@ -166,11 +168,14 @@ fun AdvancedScreen(
             Screen(calc, adv, style, calcDisplay, { menu = it }, Modifier.weight(1f).fillMaxWidth())
             Spacer(Modifier.height(10.dp))
             val target = when {
-                folded -> keysHeight * 0.13f
-                adv.page == Page.PROGRAMS || adv.page == Page.STATS -> keysHeight * (if (wantsFunctions) 0.92f else 0.78f)
-                else -> keysHeight
+                folded -> row
+                adv.page == Page.PROGRAMS || adv.page == Page.STATS -> maxOf(
+                    keysHeight * (if (wantsFunctions) 0.92f else 0.78f),
+                    pad + (row + 8.dp) * (if (wantsFunctions) 2 else 1)
+                )
+                else -> maxOf(keysHeight, pad + (row + 8.dp) * 2)
             }
-            val height by animateDpAsState(target, spring(dampingRatio = 0.8f, stiffness = 300f), label = "keys")
+            val height by animateDpAsState(target, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "keys")
             if (!hidden) keys(Modifier.fillMaxWidth().height(height))
         }
     }
@@ -202,13 +207,13 @@ fun AdvancedScreen(
             ).map { (label, action) -> label to { adv.page = Page.GRAPH; haptics.tick(); action() } },
             onDismiss = { menu = Menu.NONE }
         )
-        Menu.WINDOW -> WindowDialog(adv.data.value.window, style, onDismiss = { menu = Menu.NONE }) { w ->
+        Menu.WINDOW -> WindowDialog(data.window,style, onDismiss = { menu = Menu.NONE }) { w ->
             menu = Menu.NONE
             adv.setWindow(w)
             adv.page = Page.GRAPH
             haptics.done()
         }
-        Menu.TABLE -> TableDialog(adv.data.value.tableStart, adv.data.value.tableStep, style, onDismiss = { menu = Menu.NONE }) { start, step ->
+        Menu.TABLE -> TableDialog(data.tableStart, data.tableStep,style, onDismiss = { menu = Menu.NONE }) { start, step ->
             menu = Menu.NONE
             adv.setTable(start, step)
             haptics.done()
@@ -228,18 +233,20 @@ private fun Screen(
     openMenu: (Menu) -> Unit,
     modifier: Modifier
 ) {
-    val shape = RoundedCornerShape(28.dp)
-    ZoneSurface(
-        shape = shape,
-        modifier = modifier.border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Gold.copy(alpha = 0.9f), Gold.copy(alpha = 0.25f), Gold.copy(alpha = 0.8f)))), shape)
-    ) {
+    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = modifier) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             PageTabs(adv)
             Spacer(Modifier.height(8.dp))
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val resize = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+            val appear = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val leave = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedContentSamples.kt#SimpleAnimatedContentSample
             AnimatedContent(adv.page, transitionSpec = {
-                // The old page goes before the new one slides in from the side of its tab: never two pages over each other.
+                // The new page slides in from the side of its tab.
                 val forward = PAGE_ORDER.indexOf(targetState) > PAGE_ORDER.indexOf(initialState)
-                ((slideInHorizontally(tween(260, delayMillis = 90)) { if (forward) it / 8 else -it / 8 } + fadeIn(tween(220, delayMillis = 90))) togetherWith fadeOut(tween(90))).using(null)
+                (slideInHorizontally(slide) { if (forward) it / 8 else -it / 8 } + fadeIn(appear) togetherWith fadeOut(leave))
+                    .using(SizeTransform { _, _ -> resize })
             }, label = "page", modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) { page ->
                 when (page) {
                     Page.CALC -> calcDisplay(Modifier.fillMaxSize())
@@ -280,7 +287,7 @@ internal fun measuredWidth(labels: List<String>, style: TextStyle): Dp {
  * SMS's rememberGroupLabelSize does (https://github.com/213YaZ786/SMS, ui/component/GroupLabelSize.kt).
  */
 @Composable
-internal fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = 9.sp): TextUnit {
+internal fun rememberGroupFontSize(labels: List<String>, style: TextStyle, textWidth: Dp, min: TextUnit = 14.sp): TextUnit {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     return remember(labels, style, textWidth, min, density) {
@@ -334,11 +341,12 @@ private fun PageTabs(adv: AdvancedViewModel) {
         ) {
             tabs.forEach { (page, label) ->
                 val on = adv.page == page
-                val fill by animateColorAsState(if (on) Gold.copy(alpha = 0.32f) else Color.Transparent, label = "tab")
+                val fill by animateColorAsState(if (on) Gold.copy(alpha = 0.32f) else Color.Transparent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tab")
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxRowHeight()
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(fill)
                         .semantics { role = Role.Tab; selected = on }
@@ -367,15 +375,16 @@ private fun Functions(adv: AdvancedViewModel, style: NumberStyle) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .then(if (chosen) Modifier.border(1.dp, Gold.copy(alpha = 0.6f), RoundedCornerShape(16.dp)) else Modifier)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .clickable { haptics.tick(); adv.select(i) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // The dot draws or hides the curve, as the TI's "=" sign.
+                val dot = if (on) "Hide Y${i + 1}" else "Draw Y${i + 1}"
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = if (on) "Hide Y${i + 1}" else "Draw Y${i + 1}") { feelIt(haptics, adv.toggle(i)) },
+                    Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = dot) { feelIt(haptics, adv.toggle(i)) }.semantics { contentDescription = dot },
                     contentAlignment = Alignment.Center
                 ) {
                     val color = palette[i % palette.size]
@@ -416,8 +425,8 @@ private fun GraphPage(adv: AdvancedViewModel, style: NumberStyle) {
                 if (c == null) return@forEachIndexed
                 val chosen = adv.selected == i
                 Row(
-                    Modifier.clip(CircleShape).then(if (chosen) Modifier.border(1.dp, Gold, CircleShape) else Modifier)
-                        .clickable { haptics.tick(); adv.select(i); adv.clearResults() }.padding(horizontal = 10.dp, vertical = 4.dp),
+                    Modifier.clip(CircleShape).background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable { haptics.tick(); adv.select(i); adv.clearResults() }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Canvas(Modifier.size(10.dp)) { drawCircle(palette[i % palette.size]) }
@@ -427,8 +436,8 @@ private fun GraphPage(adv: AdvancedViewModel, style: NumberStyle) {
             }
             // No curve yet: the way to write one, in the row of curves.
             if (drawn.isEmpty()) Row(
-                Modifier.clip(CircleShape).border(1.dp, Gold, CircleShape)
-                    .clickable { haptics.tick(); adv.page = Page.FUNCTIONS }.padding(horizontal = 10.dp, vertical = 4.dp),
+                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable { haptics.tick(); adv.page = Page.FUNCTIONS }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.material3.Icon(AppIcons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -441,9 +450,9 @@ private fun GraphPage(adv: AdvancedViewModel, style: NumberStyle) {
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .semantics { contentDescription = if (degrees) "Degrees, switch to radians" else "Radians, switch to degrees" }
-                    .clickable { feelIt(haptics, adv.toggleDegrees()) }.padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clickable { feelIt(haptics, adv.toggleDegrees()) }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp, vertical = 4.dp)
             )
         }
         val prompt = when {
@@ -452,7 +461,7 @@ private fun GraphPage(adv: AdvancedViewModel, style: NumberStyle) {
             else -> null
         }
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).clip(MaterialTheme.shapes.large)
                 .onSizeChanged { if (it.width > 0) adv.plotAspect = it.height.toDouble() / it.width }
         ) {
             Plotter(
@@ -482,10 +491,9 @@ private fun GraphPage(adv: AdvancedViewModel, style: NumberStyle) {
             }
             adv.shade?.let { add("∫ from ${number(it.from, style, 4)} to ${number(it.to, style, 4)} = ${number(it.value, style, 6)}") }
         }
-        if (results.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 96.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
-                results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
-            }
+        // fixed size: the answers' place is kept so that the plot never rescales when a mark appears; it scrolls.
+        Column(Modifier.fillMaxWidth().height(96.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            results.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
@@ -668,19 +676,20 @@ private fun MathMenu(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(CircleShape).then(if (on) Modifier.border(1.dp, Gold, CircleShape) else Modifier)
-                            .clickable { tab = i }.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.clip(CircleShape).background(if (on) Gold.copy(alpha = 0.32f) else Color.Transparent)
+                            .clickable { tab = i }.heightIn(min = 48.dp).widthIn(min = 48.dp).wrapContentHeight().padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            // One height whatever the tab (the longest list's, the dialog's room allowing): the tabs stay under the finger.
+            Column(Modifier.height(48.dp * tabs.maxOf { it.second.size }).verticalScroll(rememberScrollState())) {
                 tabs[tab].second.forEach { (label, piece) ->
                     Text(
                         label,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(piece) }.padding(horizontal = 8.dp, vertical = 10.dp)
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onPick(piece) }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -700,7 +709,7 @@ private fun ListMenu(title: String, items: List<Pair<String, () -> Unit>>, onDis
                     Text(
                         label,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onDismiss(); action() }.padding(horizontal = 8.dp, vertical = 12.dp)
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onDismiss(); action() }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp, vertical = 12.dp)
                     )
                 }
             }

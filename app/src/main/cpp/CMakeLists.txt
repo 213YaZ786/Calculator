@@ -16,6 +16,11 @@ else()
   message(FATAL_ERROR "Giac: no GMP and MPFR for ${ANDROID_ABI}")
 endif()
 
+# 8 compilers at once, Giac's files take up to 1 GB each, set before add_library.
+# https://raw.githubusercontent.com/Kitware/CMake/master/Help/prop_gbl/JOB_POOLS.rst#JOB_POOLS
+set_property(GLOBAL PROPERTY JOB_POOLS compile_jobs=8)
+set(CMAKE_JOB_POOL_COMPILE compile_jobs)
+
 file(GLOB GIAC_SOURCES ${G}/src/giac/cpp/*.cc)
 add_library(calcgiac SHARED ${GIAC_SOURCES} giac_jni.cpp)
 target_compile_definitions(calcgiac PRIVATE IN_GIAC GIAC_GENERIC_CONSTANTS HAVE_CONFIG_H GIAC_GGB TIMEOUT HAVE_UNISTD_H NO_BSD PIC SIZEOF_LONG=4 VERSION="2.0.0")

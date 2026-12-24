@@ -1,0 +1,17 @@
+# file | part of the call | reason | https source, or the user and a date (read by MotionOnSchemeTest)
+feature/calc/Keypad.kt | index * 25L | the keys fall one after the other, the user's easter egg | the user, 2026-10-10
+feature/calc/Keypad.kt | tween(650 | the keys' fall speeds up as a fall does, a spring cannot | the user, 2026-10-10
+feature/calc/Keypad.kt | tween(1400) | the halo of pi's day breathes in a loop, the scheme's specs are finite | the user, 2026-10-10
+feature/calc/Keypad.kt | animateToShape( | the scheme's spec, handed in | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt
+feature/calc/Keypad.kt | , spec | the scheme's spec, handed in | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt
+feature/calc/CalcScreen.kt | REVEAL_MS | AC's reveal from the key, AOSP Calculator's own time | the user, 2026-10-10
+feature/calc/CalcScreen.kt | FADE_MS | AC's reveal fading, AOSP Calculator's own time | the user, 2026-10-10
+feature/calc/CalcScreen.kt | SparkleRipple.ENTER_MS | the long press on delete, Android's sparkle ripple timeline | the user, 2026-10-10
+feature/calc/CalcScreen.kt | SparkleRipple.EXIT_MS | the long press on delete, Android's sparkle ripple timeline | the user, 2026-10-10
+feature/calc/CalcScreen.kt | kind.millis() | the scientific eggs, each a drawn scene on its own linear clock | the user, 2026-10-10
+feature/calc/Display.kt | tween(1200) | the glow of 213786's sign breathes in a loop | the user, 2026-10-10
+feature/advanced/FigureView.kt | tween(length | a figure's drawing loop on its own clock, which a spring would warp | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#MotionScheme
+feature/advanced/SceneView.kt | (600 * count) | a 3D scene's drawing, one shape after another on its own clock, which a spring would warp | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#MotionScheme
+feature/calc/Display.kt | SHAKE_DURATION | a refused paste shakes the field as ApiDemos' shake, its own duration and cycles | https://raw.githubusercontent.com/LineageOS/android_development/lineage-23.0/samples/ApiDemos/res/anim/shake.xml#translate
+feature/calc/ProgrammerScreen.kt | tween(1600 | the coffee egg's steam, a loop | the user, 2026-10-10
+ui/component/LoadingMark.kt | LOOP_MILLIS | the mark's loop keeps its own linear time: a spring settles and stops | https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive

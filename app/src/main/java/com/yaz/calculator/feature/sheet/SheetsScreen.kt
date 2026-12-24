@@ -1,12 +1,17 @@
 package com.yaz.calculator.feature.sheet
 
-import com.yaz.calculator.ui.component.sink
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import com.yaz.calculator.ui.component.EmptyZone
+import com.yaz.calculator.ui.component.LoadingMark
+import com.yaz.calculator.ui.component.PageGutter
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -38,7 +43,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,15 +73,26 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
     var deleted by remember { mutableStateOf<Pair<com.yaz.calculator.data.sheets.Sheet, Int>?>(null) }
     var renaming by remember { mutableStateOf<com.yaz.calculator.data.sheets.Sheet?>(null) }
     val loaded by store.loaded.collectAsState()
-    if (!loaded) return
+    val failed by store.isError.collectAsState()
+    if (!loaded) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingMark(size = 72.dp) }
+        return
+    }
+    if (failed) {
+        Column(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.Center) {
+            ErrorPanel(onRetry = { haptics.tick(); store.refresh() }, modifier = Modifier.fillMaxWidth())
+        }
+        return
+    }
+    val motion = MaterialTheme.motionScheme
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Adaptive(300.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 16.dp + inset,
-            end = 16.dp + inset,
+            start = PageGutter + inset,
+            end = PageGutter + inset,
             top = padding.calculateTopPadding() + 8.dp,
             bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         ),
@@ -86,14 +101,13 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ZoneSurface(
-                shape = RoundedCornerShape(28.dp),
+                shape = MaterialTheme.shapes.extraLarge,
                 accent = true,
                 onClick = {
                     haptics.firm()
                     onOpen(store.create().id)
                 },
-                modifier = Modifier.fillMaxWidth().sink(0.97f)
-            ) {
+                modifier = Modifier.fillMaxWidth()            ) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Icon(AppIcons.NoteAdd, contentDescription = null, modifier = Modifier.size(24.dp))
                     Text("New sheet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp))
@@ -109,11 +123,17 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
                 haptics.done()
                 deleted = sheet to at
             }
-            val gone = SwipeAction(AppIcons.Delete, "Delete", danger = true) { delete() }
-            SwipeRow(start = gone, end = gone, modifier = Modifier.fillMaxWidth().animateItem().then(menu.tracker)) {
+            // The card stays out where it was thrown while its gap closes, as the kit's dismissed row.
+            val gone = SwipeAction(AppIcons.Delete, "Delete", danger = true, confirmValueChange = { true }) { delete() }
+            val place = Modifier.animateItem(
+                fadeInSpec = motion.defaultEffectsSpec(),
+                placementSpec = motion.defaultSpatialSpec(),
+                fadeOutSpec = motion.fastEffectsSpec()
+            )
+            SwipeRow(start = gone, end = gone, modifier = Modifier.fillMaxWidth().then(place).then(menu.tracker)) {
             ZoneSurface(
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth().sink(0.97f).clip(RoundedCornerShape(24.dp)).combinedClickable(
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(
                     onClickLabel = "Open",
                     onLongClickLabel = "More",
                     onClick = {
@@ -124,26 +144,27 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
                 )
             ) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    // A name whole, on as many lines as it needs, in its own direction; a word wider than a line hyphenated.
+                    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/feature/list/ForYou.kt
                     Text(
                         sheet.title.ifEmpty { "Sheet" },
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, lineBreak = LineBreak.Simple, hyphens = Hyphens.Auto),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     val rest = sheet.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).take(3).joinToString("\n")
                     if (rest.isNotEmpty()) {
                         Text(
                             rest,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp)
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                         )
                     }
                     Text(
                         DateUtils.getRelativeTimeSpanString(sheet.updated).toString(),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp)
                     )
@@ -162,27 +183,45 @@ fun SheetsScreen(padding: PaddingValues, grid: androidx.compose.foundation.lazy.
     }
     // Deleted: Undo for a few seconds, floating at the foot.
     val last = deleted
-    LaunchedEffect(last) { if (last != null) { kotlinx.coroutines.delay(6_000); deleted = null } }
+    // As long as the calculator's Undo after a clear.
+    LaunchedEffect(last) { if (last != null) { kotlinx.coroutines.delay(10_000); deleted = null } }
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#ExpandShrinkVerticallySample
     AnimatedVisibility(
         visible = last != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     ) {
         ZoneSurface(shape = CircleShape, accent = true, onClick = {
             haptics.tick()
             deleted?.let { (sheet, at) -> store.restore(sheet, at) }
             deleted = null
-        }, modifier = Modifier.heightIn(min = 48.dp).sink(0.92f)) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(20.dp))
-                // Wraps between words in a longer language or at 200 %, never cut.
-                Text("Sheet deleted, undo", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+        }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(AppIcons.Undo, contentDescription = null, modifier = Modifier.size(24.dp))
+                Text("Undo", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
     renaming?.let { sheet -> RenameDialog(sheet.title, onDismiss = { renaming = null }) { name -> renaming = null; haptics.done(); store.rename(sheet.id, name) } }
     }
+}
+
+/**
+ * The read that failed, as an empty page is: no zone around the words, centred, Try again under them.
+ * https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/ui/component/ErrorPanel.kt#ErrorPanel
+ * not ported: AppError, present, ErrorAction, presentation (platform: one failure only)
+ */
+@Composable
+private fun ErrorPanel(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyZone(
+        title = "Sheets could not be opened",
+        message = "",
+        modifier = modifier,
+        icon = null,
+        actionLabel = "Try again",
+        onAction = onRetry
+    )
 }
 
 @Composable

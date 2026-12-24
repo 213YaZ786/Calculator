@@ -30,18 +30,31 @@ class SheetStore(private val userPreferences: DataStore<List<Sheet>>, private va
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    /** The file was read: only then is it written. */
+    /** The last read gave nothing: the page says so and offers to try again. */
+    private val _isError = MutableStateFlow(false)
+    val isError: StateFlow<Boolean> = _isError.asStateFlow()
+
+    /** The file was read: only then is anything made or written. */
     private var readable = false
     private var pending: Job? = null
 
     init {
+        refresh()
+    }
+
+    /** The file read, or read once more, through the same DataStore. */
+    // https://raw.githubusercontent.com/android/architecture-samples/main/app/src/main/java/com/example/android/architecture/blueprints/todoapp/tasks/TasksViewModel.kt#refresh
+    fun refresh() {
+        _loaded.value = false
         // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#userData
         scope.launch {
             try {
                 _sheets.value = userPreferences.data.first()
                 readable = true
+                _isError.value = false
             } catch (ioException: IOException) {
                 Log.e("SheetStore", "Failed to read user preferences", ioException)
+                _isError.value = true
             }
             _loaded.value = true
         }
@@ -87,6 +100,7 @@ class SheetStore(private val userPreferences: DataStore<List<Sheet>>, private va
     fun dropIfEmpty(id: String) = change { list -> list.filter { it.id != id || it.text.isNotBlank() } }
 
     private fun change(transform: (List<Sheet>) -> List<Sheet>) {
+        if (!readable) return
         val next = transform(_sheets.value)
         if (next === _sheets.value) return
         _sheets.value = next
@@ -94,7 +108,6 @@ class SheetStore(private val userPreferences: DataStore<List<Sheet>>, private va
         // https://raw.githubusercontent.com/android/nowinandroid/main/core/datastore/src/main/kotlin/com/google/samples/apps/nowinandroid/core/datastore/NiaPreferencesDataSource.kt#setTopicIdFollowed
         pending = scope.launch {
             delay(500)
-            if (!readable) return@launch
             try {
                 userPreferences.updateData { _sheets.value }
             } catch (ioException: IOException) {

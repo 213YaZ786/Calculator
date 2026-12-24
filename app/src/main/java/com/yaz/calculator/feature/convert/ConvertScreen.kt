@@ -1,9 +1,13 @@
 package com.yaz.calculator.feature.convert
 
-import com.yaz.calculator.ui.component.sink
 import android.content.ClipData
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
+import com.yaz.calculator.ui.component.PageGutter
+import com.yaz.calculator.ui.component.QuietButton
+import com.yaz.calculator.ui.component.ZoneAlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -126,14 +130,14 @@ fun ConvertScreen(vm: ConvertViewModel, style: NumberStyle, padding: PaddingValu
         val maxH = maxHeight
         val keys = keys(vm, style)
         if (wide) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxSize().padding(horizontal = PageGutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                     Sides(vm, style, onCategories = { categories = true }, onPick = { picking = it }, compact = maxH < 480.dp)
                 }
                 KeyGrid(keys, Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp), gap = 8.dp)
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = PageGutter)) {
                 Column(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.Center) {
                     Sides(vm, style, onCategories = { categories = true }, onPick = { picking = it })
                 }
@@ -170,10 +174,17 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
     val density = LocalDensity.current
     val turn = remember { Animatable(0f) }
     val colors = MaterialTheme.colorScheme
+    val popping = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val turning = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val rates by vm.rates.state.collectAsState()
+    val table by vm.rates.table.collectAsState()
+    val gap = if (compact) 4.dp else 10.dp
+    // The fraction's line keeps its height whether it is there or not: nothing moves while a number is typed.
+    val fractionLine = with(density) { MaterialTheme.typography.titleLarge.lineHeight.toDp() }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // The category, a pill that opens every category.
-        ZoneSurface(shape = CircleShape, accent = true, onClick = { haptics.tick(); onCategories() }, modifier = Modifier.heightIn(min = 48.dp).sink()) {
+        ZoneSurface(shape = CircleShape, accent = true, onClick = { haptics.tick(); onCategories() }, modifier = Modifier.heightIn(min = 48.dp)) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = if (compact) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(iconOf(vm.category), contentDescription = null, modifier = Modifier.size(20.dp))
                 Text(nameOf(vm.category), style = MaterialTheme.typography.titleMedium)
@@ -181,8 +192,7 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
             }
         }
         Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
-        Box(Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)) {
+            LayoutUsage(gap) {
                 // From: the amount, typed with the keys below.
                 Side(vm.choice(vm.from), onUnit = { haptics.tick(); onPick(true) }, compact = compact) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -217,7 +227,14 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
                     val out = vm.output
                     // Copied: the number pops, as a key does.
                     val pop = remember { Animatable(0f) }
-                    OneLine(
+                    // No rates and none to be had: the result says what failed and what to do.
+                    if (vm.category == Category.CURRENCY && table == null && rates == RatesState.FAILED) Text(
+                        "No result without rates. Go online, then fetch them again.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = numberMin).wrapContentHeight()
+                    ) else OneLine(
                         out?.let { style.show(it) } ?: "",
                         max = AMOUNT_MAX,
                         min = AMOUNT_MIN,
@@ -231,51 +248,78 @@ private fun Sides(vm: ConvertViewModel, style: NumberStyle, onCategories: () -> 
                                 scaleY = k
                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
                             }
-                            .clickable(enabled = out != null, onClickLabel = "Copy") {
-                                haptics.done()
-                                scope.launch {
-                                    pop.snapTo(1f)
-                                    pop.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 500f))
+                            // Nothing to copy, nothing to tap.
+                            .then(
+                                if (out == null) Modifier else Modifier.clickable(onClickLabel = "Copy") {
+                                    haptics.done()
+                                    scope.launch {
+                                        pop.snapTo(1f)
+                                        pop.animateTo(0f, popping)
+                                    }
+                                    val text = style.show(out.removeSuffix("…"))
+                                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
                                 }
-                                val text = style.show(out!!.removeSuffix("…"))
-                                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", text))) }
-                            }
+                            )
                     )
                     // The exact fraction under the decimals, when the result is a small one (NumWorks' exact beside approximate).
-                    vm.fraction?.takeIf { out != null }?.let { exact ->
-                        OneLine("= " + style.show(exact), max = 22.sp, min = 14.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
+                    Box(Modifier.fillMaxWidth().heightIn(min = fractionLine), contentAlignment = Alignment.CenterEnd) {
+                        vm.fraction?.takeIf { out != null }?.let { exact ->
+                            OneLine("= " + style.show(exact), max = 22.sp, min = 14.sp, weight = FontWeight.Normal, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                // The swap, turning half a turn each time.
+                ZoneSurface(
+                    shape = CircleShape,
+                    accent = true,
+                    onClick = {
+                        feelIt(haptics, vm.swap())
+                        scope.launch {
+                            turn.snapTo(0f)
+                            turn.animateTo(1f, turning)
+                        }
+                    },
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Swap units" }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(AppIcons.Swap, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = turn.value * 180f })
                     }
                 }
             }
-            // Between the two, the swap, turning half a turn each time.
-            ZoneSurface(
-                shape = CircleShape,
-                accent = true,
-                onClick = {
-                    feelIt(haptics, vm.swap())
-                    scope.launch {
-                        turn.snapTo(0f)
-                        turn.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 400f))
-                    }
-                },
-                modifier = Modifier.align(Alignment.Center).size(48.dp).sink(0.86f).semantics { contentDescription = "Swap units" }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(AppIcons.Swap, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = turn.value * 180f })
-                }
-            }
-        }
         if (vm.category == Category.CURRENCY) RatesLine(vm)
+    }
+}
+
+/**
+ * The two cards [gap] apart, then the swap on the line where they meet, whatever their heights: the content's
+ * children are the first card, the second and the swap, the last drawn over both.
+ */
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui/samples/src/main/java/androidx/compose/ui/samples/LayoutSample.kt#LayoutUsage
+@Composable
+private fun LayoutUsage(gap: Dp, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val childConstraints = constraints.copy(minHeight = 0)
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val (first, second, swap) = placeables
+        val between = gap.roundToPx()
+        val layoutWidth = constraints.maxWidth
+        val layoutHeight = first.height + between + second.height
+        layout(layoutWidth, layoutHeight) {
+            first.placeRelative(0, 0)
+            second.placeRelative(0, first.height + between)
+            // At the start of the line: units and numbers are end aligned, large text would pass under it in the middle.
+            swap.placeRelative(18.dp.roundToPx(), first.height + (between - swap.height) / 2)
+        }
     }
 }
 
 /** One side: its unit as a pill to change it, then its number. */
 @Composable
 private fun Side(choice: Choice?, onUnit: () -> Unit, compact: Boolean = false, number: @Composable () -> Unit) {
-    ZoneSurface(shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = if (compact) 4.dp else 12.dp), horizontalAlignment = Alignment.End) {
-            ZoneSurface(shape = CircleShape, onClick = onUnit, modifier = Modifier.heightIn(min = if (compact) 36.dp else 40.dp).sink()) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ZoneSurface(shape = CircleShape, onClick = onUnit, modifier = Modifier.heightIn(min = 48.dp)) {
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Name and symbol joined with a comma, as AOSP Dialer's CallLogEntryText.java joins its parts (https://android.googlesource.com/platform/packages/apps/Dialer/+/refs/heads/main/java/com/android/dialer/calllogutils/CallLogEntryText.java).
                     Text(
                         choice?.let { if (it.symbol != it.name) "${it.name}, ${it.symbol}" else it.name } ?: "Choose",
@@ -301,13 +345,15 @@ private fun Side(choice: Choice?, onUnit: () -> Unit, compact: Boolean = false, 
 @Composable
 private fun OneLine(text: String, max: TextUnit, min: TextUnit, weight: FontWeight, color: Color, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
+    // Measured in the very style it is drawn in, the theme's letter spacing included, or it is cut.
+    val drawn = LocalTextStyle.current.merge(TextStyle(textAlign = TextAlign.End, fontWeight = weight))
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        val size = fitSize(measurer, text, constraints.maxWidth, max, min)
+        val size = fitSize(measurer, text, constraints.maxWidth, max, min, drawn)
         val scroll = rememberScrollState()
         LaunchedEffect(text) { scroll.scrollTo(0) }
         Text(
             text,
-            style = TextStyle(fontSize = size, textAlign = TextAlign.End, fontWeight = weight),
+            style = drawn.copy(fontSize = size),
             color = color,
             maxLines = 1,
             softWrap = false,
@@ -323,7 +369,8 @@ private fun RatesLine(vm: ConvertViewModel) {
     val state by vm.rates.state.collectAsState()
     val haptics = rememberHaptics()
     val date = table?.date?.let { formatDate(it) }
-    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // The line keeps the button's height whatever it says.
+    Row(Modifier.padding(top = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
             state == RatesState.LOADING -> {
                 LoadingMark(size = 24.dp)
@@ -338,9 +385,10 @@ private fun RatesLine(vm: ConvertViewModel) {
                         else -> "No rates yet"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (state == RatesState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (state == RatesState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                ZoneSurface(shape = CircleShape, onClick = { haptics.tick(); vm.rates.refresh() }, modifier = Modifier.size(40.dp).sink(0.86f).semantics { contentDescription = "Fetch the rates again" }) {
+                ZoneSurface(shape = CircleShape, onClick = { haptics.tick(); vm.rates.refresh() }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Fetch the rates again" }) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(AppIcons.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
@@ -370,7 +418,7 @@ private fun CategoryDialog(current: Category, onPick: (Category) -> Unit, onDism
                 // between words; all the names are drawn at one size, the largest at which every longest word
                 // fits (rememberGroupFontSize, the ladder of TextAutoSize.StepBased,
                 // https://developer.android.com/develop/ui/compose/text/autosize).
-                val labelStyle = MaterialTheme.typography.labelMedium
+                val labelStyle = MaterialTheme.typography.labelLarge
                 val wordWidth = measuredWidth(Category.entries.flatMap { nameOf(it).split(' ') }, labelStyle) + 12.dp
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val available = maxWidth
@@ -388,11 +436,10 @@ private fun CategoryDialog(current: Category, onPick: (Category) -> Unit, onDism
                     ) {
                         Category.entries.forEach { c ->
                             ZoneSurface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = MaterialTheme.shapes.large,
                                 accent = c == current,
                                 onClick = { haptics.tick(); onPick(c) },
-                                modifier = Modifier.weight(1f).fillMaxRowHeight().widthIn(min = minOf(maxOf(96.dp, wordWidth), available)).sink()
-                            ) {
+                                modifier = Modifier.weight(1f).fillMaxRowHeight().widthIn(min = minOf(maxOf(96.dp, wordWidth), available))                            ) {
                                 Column(Modifier.padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(iconOf(c), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     BasicText(
@@ -414,13 +461,15 @@ private fun CategoryDialog(current: Category, onPick: (Category) -> Unit, onDism
 private fun UnitDialog(title: String, choices: List<Choice>, selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val query = rememberTextFieldState()
     val haptics = rememberHaptics()
-    Dialog(onDismissRequest = onDismiss) {
-        DialogPane {
-            Column(Modifier.padding(vertical = 20.dp).heightIn(max = 560.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp))
+    ZoneAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        confirmButton = { QuietButton(onClick = onDismiss) { Text("Close") } },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp)) {
                 if (choices.size > 12) {
-                    ZoneSurface(shape = CircleShape, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ZoneSurface(shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(AppIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Box(Modifier.weight(1f)) {
@@ -439,15 +488,16 @@ private fun UnitDialog(title: String, choices: List<Choice>, selected: String, o
                 }
                 val q = query.text.toString().trim()
                 val shown = if (q.isEmpty()) choices else choices.filter { it.name.contains(q, ignoreCase = true) || it.symbol.contains(q, ignoreCase = true) }
-                LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp)) {
+                LazyColumn {
                     items(shown, key = { it.id }) { c ->
                         val on = c.id == selected
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(MaterialTheme.shapes.large)
                                 .clickable { haptics.tick(); onPick(c.id) }
+                                .heightIn(min = 48.dp)
                                 .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -464,7 +514,7 @@ private fun UnitDialog(title: String, choices: List<Choice>, selected: String, o
                 }
             }
         }
-    }
+    )
 }
 
 private fun keys(vm: ConvertViewModel, style: NumberStyle): List<List<KeyDef?>> {

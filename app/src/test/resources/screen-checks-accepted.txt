@@ -1,0 +1,6 @@
+# Accepted findings of the screen checks (ui/ScreenChecks.kt): rule | picture prefix | element prefix | reason
+
+# The converter's result and its fraction are sized to fit (OneLine); the layout the check reads back is wider than the
+# box. The pictures show them whole.
+cut | convert_length | 1,810.512 | false: whole in the picture, shrunk to fit
+cut | convert_length | = 226,314/125 | false: whole in the picture, shrunk to fit

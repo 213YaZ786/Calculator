@@ -13,6 +13,7 @@ import com.yaz.calculator.data.settings.SettingsStore
 import com.yaz.calculator.navigation.Asked
 import com.yaz.calculator.navigation.CalculatorApp
 import com.yaz.calculator.ui.theme.AppSurface
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -31,7 +32,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) asked.value = askedBy(intent)
         setContent { AppSurface { CalculatorApp(asked) } }
-        Shortcuts.publish(this)
+        // ShortcutManager's calls belong off the main thread.
+        lifecycleScope.launch(Dispatchers.IO) { Shortcuts.publish(this@MainActivity) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             lifecycleScope.launch {
                 settings.settings.map { it.hideInRecents }.distinctUntilChanged().collect { setRecentsScreenshotEnabled(!it) }

@@ -9,11 +9,20 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.yaz.calculator.ui.component.PageGutter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,24 +71,18 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.graphics.graphicsLayer
 import com.yaz.calculator.feature.advanced.AdvancedScreen
 import com.yaz.calculator.feature.advanced.AdvancedViewModel
-import com.yaz.calculator.feature.advanced.Gold
 import org.koin.androidx.compose.koinViewModel
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.size
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.SparkleRipple
-import com.yaz.calculator.ui.component.sink
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -117,7 +120,7 @@ fun CalcScreen(
     androidx.compose.runtime.LaunchedEffect(vm.reveals) {
         if (vm.reveals == vm.revealsPlayed) return@LaunchedEffect
         vm.revealsPlayed = vm.reveals
-        if (sparkleRipple != null && vm.sparkles) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && sparkleRipple != null && vm.sparkles) {
             // Android 12's sparkle ripple, at RippleAnimationSession's pace.
             vm.clear()
             sparkleStart = android.os.SystemClock.uptimeMillis()
@@ -154,14 +157,10 @@ fun CalcScreen(
         egg.animateTo(1f, tween(kind.millis(), easing = androidx.compose.animation.core.LinearEasing))
         egg.snapTo(0f)
     }
-    val sweep = remember { androidx.compose.animation.core.Animatable(0f) }
-    androidx.compose.runtime.LaunchedEffect(vm.advancedOpenings) {
-        if (vm.advancedOpenings == vm.advancedPlayed) return@LaunchedEffect
-        vm.advancedPlayed = vm.advancedOpenings
-        sweep.snapTo(0f)
-        sweep.animateTo(1f, tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        sweep.snapTo(0f)
-    }
+    // The history over the calculator: once it is there and settled, what it covers is neither drawn nor read.
+    val history = remember { MutableTransitionState(historyOpen) }
+    history.targetState = historyOpen
+    val motion = MaterialTheme.motionScheme
 
     BoxWithConstraints(
         Modifier
@@ -174,21 +173,9 @@ fun CalcScreen(
                     val area = androidx.compose.ui.geometry.Rect(displayRect.left - origin.x, displayRect.top - origin.y, displayRect.right - origin.x, displayRect.bottom - origin.y)
                     val result = Offset(area.right - area.width * 0.18f, area.bottom - area.height * 0.3f)
                     val elapsed = android.os.SystemClock.uptimeMillis() - eggStart
-                    scienceEgg(playing, egg.value, area, result, sparkleRipple, eggStart % 100_000 + elapsed * SparkleRipple.PHASE_PER_MS, eggText, accent)
-                }
-                // The gold sweep of the advanced mode's opening, from the bottom up.
-                if (sweep.value > 0f) {
-                    val y = size.height * (1.15f - 1.3f * sweep.value)
-                    val band = size.height * 0.22f
-                    val fadeOut = 1f - sweep.value * sweep.value
-                    drawRect(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(androidx.compose.ui.graphics.Color.Transparent, Gold.copy(alpha = 0.55f * fadeOut), androidx.compose.ui.graphics.Color.Transparent),
-                            startY = y - band, endY = y + band
-                        ),
-                        topLeft = androidx.compose.ui.geometry.Offset(0f, y - band),
-                        size = androidx.compose.ui.geometry.Size(size.width, band * 2)
-                    )
+                    // The sparkle's phase exists from Android 13, as the ripple does.
+                    val phase = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) eggStart % 100_000 + elapsed * SparkleRipple.PHASE_PER_MS else 0f
+                    scienceEgg(playing, egg.value, area, result, sparkleRipple, phase, eggText, accent)
                 }
                 if (sparkleRipple != null && sparkle.value > 0f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                     // Over the whole screen, from ⌫.
@@ -220,11 +207,20 @@ fun CalcScreen(
         val basic = basicKeys(vm, style)
         val bottom = Modifier.padding(bottom = 12.dp)
 
-        Row(Modifier.fillMaxSize()) {
+        val covered = !sideHistory && history.currentState && history.targetState && history.isIdle
+        Row(
+            Modifier
+                .fillMaxSize()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { if (!covered) placeable.place(0, 0) }
+                }
+                .then(if (covered) Modifier.semantics { hideFromAccessibility() } else Modifier)
+        ) {
             // Beside the history, the calculator as wide as its keys need to be near round
             // (seven columns, 58 % of the height), the history taking the rest.
             val available = maxH - padding.calculateTopPadding()
-            val calcWidth = if (sideHistory) minOf(maxW * 0.7f, ((available * 0.58f - 32.dp) / 5) * 7 * 1.12f + 60.dp + 24.dp) else maxW
+            val calcWidth = if (sideHistory) minOf(maxW * 0.7f, ((available * 0.58f - 32.dp) / 5) * 7 * 1.12f + 60.dp + PageGutter * 2) else maxW
             if (sideHistory) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     // Its last line level with the keys' bottom row: the keys' margin and the navigation bar.
@@ -237,28 +233,24 @@ fun CalcScreen(
                     .then(if (sideHistory) Modifier.width(calcWidth) else Modifier.weight(1f))
                     .fillMaxHeight()
                     .padding(top = padding.calculateTopPadding())
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = PageGutter)
             ) {
-                // The gold key turns the keypad into the advanced mode: the old keys tip back,
-                // the new ones rise and pop in, under a sweep of gold.
+                // The gold key turns the keypad into the advanced mode: Material's fade through.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedContentSamples.kt#SimpleAnimatedContentSample
+                val fadeThroughIn = motion.defaultEffectsSpec<Float>()
+                val fadeThroughOut = motion.fastEffectsSpec<Float>()
+                val grow = motion.defaultSpatialSpec<Float>()
+                val resize = motion.defaultSpatialSpec<IntSize>()
                 AnimatedContent(
                     targetState = vm.advanced,
-                    transitionSpec = { (fadeIn(tween(380, delayMillis = 140)) togetherWith fadeOut(tween(220))).using(SizeTransform(clip = false)) },
+                    transitionSpec = {
+                        (fadeIn(fadeThroughIn) + scaleIn(grow, initialScale = 0.92f) togetherWith fadeOut(fadeThroughOut))
+                            .using(SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> resize }))
+                    },
                     label = "advanced",
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { advanced ->
-                    val tilt by transition.animateFloat(transitionSpec = { androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 260f) }, label = "tilt") {
-                        when (it) {
-                            androidx.compose.animation.EnterExitState.PreEnter -> 70f
-                            androidx.compose.animation.EnterExitState.Visible -> 0f
-                            androidx.compose.animation.EnterExitState.PostExit -> -70f
-                        }
-                    }
-                    val turned = Modifier.fillMaxSize().graphicsLayer {
-                        rotationX = tilt
-                        cameraDistance = 14f * this.density
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                    }
+                    val turned = Modifier.fillMaxSize()
                     if (advanced) {
                         val adv: AdvancedViewModel = koinViewModel()
                         AdvancedScreen(
@@ -302,15 +294,21 @@ fun CalcScreen(
                                 KeyGrid(basic, Modifier.weight(4f).fillMaxHeight(), gap = 8.dp, firstIndex = 15)
                             }
                         } else {
-                            // Unfolded, the scientific band takes room from the keys, not from the display.
-                            val keyHeight = minOf(maxH * if (sciOpen) 0.42f else 0.50f, maxW * 1.25f)
-                            val band = if (sciOpen) 3 else 1
-                            Box(Modifier.fillMaxWidth().animateContentSize()) {
-                                KeyGrid(
-                                    scientific(vm, sciOpen, showFold = !tablet) { store.update { it.copy(scientificOpen = !it.scientificOpen) } },
-                                    Modifier.fillMaxWidth().height(keyHeight / 5 * 0.72f * band + 8.dp * (band - 1)),
-                                    gap = 8.dp
-                                )
+                            // Unfolded, the scientific band takes room from the keys, then from the display.
+                            val keyHeight by animateDpAsState(minOf(maxH * if (sciOpen) 0.42f else 0.50f, maxW * 1.25f), motion.defaultSpatialSpec(), label = "keys")
+                            // A band key is never under 48 dp.
+                            val rowHeight = maxOf(keyHeight / 5 * 0.72f, KEY_MIN)
+                            val rows = scientific(vm, sciOpen, showFold = !tablet) { store.update { it.copy(scientificOpen = !it.scientificOpen) } }
+                            KeyGrid(rows.take(1), Modifier.fillMaxWidth().height(rowHeight), gap = 8.dp)
+                            val extent = motion.defaultSpatialSpec<IntSize>()
+                            // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#ExpandShrinkVerticallySample
+                            AnimatedVisibility(
+                                visible = sciOpen,
+                                enter = expandVertically(animationSpec = extent),
+                                exit = shrinkVertically(animationSpec = extent),
+                            ) {
+                                // Content that needs to appear/disappear goes here:
+                                KeyGrid(rows.drop(1), Modifier.fillMaxWidth().padding(top = 8.dp).height(rowHeight * 2 + 8.dp), gap = 8.dp, firstIndex = 5)
                             }
                             Spacer(Modifier.height(10.dp))
                             KeyGrid(basic, Modifier.fillMaxWidth().height(keyHeight).then(bottom), firstIndex = 15)
@@ -323,16 +321,18 @@ fun CalcScreen(
 
         // On a phone or a small tablet the history comes over the calculator.
         if (!sideHistory) {
+            val slide = motion.defaultSpatialSpec<IntOffset>()
+            val shade = motion.defaultEffectsSpec<Float>()
             AnimatedVisibility(
-                visible = historyOpen,
-                enter = androidx.compose.animation.slideInVertically { -it } + fadeIn(),
-                exit = androidx.compose.animation.slideOutVertically { -it } + fadeOut()
+                visibleState = history,
+                enter = androidx.compose.animation.slideInVertically(slide) { -it } + fadeIn(shade),
+                exit = androidx.compose.animation.slideOutVertically(slide) { -it } + fadeOut(shade)
             ) {
                 Box(Modifier.fillMaxSize().groundHere(LocalGlass.current, MaterialTheme.colorScheme.background)) {
                     HistoryList(
                         vm,
                         style,
-                        PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }),
+                        PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }),
                         onTaken = { onHistory(false) },
                         state = historyState
                     )
@@ -361,8 +361,21 @@ private fun ResultActions(vm: CalcViewModel, style: NumberStyle) {
         delay(OFFER_MS)
         vm.dropOffer()
     }
-    AnimatedVisibility(visible = result != null || ledger.memory != null || offer != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-        Row(Modifier.padding(top = 4.dp, bottom = 4.dp).then(menu.tracker), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // The row comes and goes with its height, so the result above it glides.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/samples/src/main/java/androidx/compose/animation/samples/AnimatedVisibilitySamples.kt#ExpandShrinkVerticallySample
+    val extent = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val shade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    AnimatedVisibility(
+        visible = result != null || ledger.memory != null || offer != null,
+        enter = expandVertically(extent) + fadeIn(shade),
+        exit = shrinkVertically(extent) + fadeOut(shade)
+    ) {
+        // As tall as its buttons even while it leaves with none of them left.
+        Row(
+            Modifier.padding(top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp).then(menu.tracker),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (offer != null) UndoPill(offer) { feelIt(haptics, vm.undoOrRedo()) }
             if (result != null) {
                 val text = style.show(result)
@@ -429,7 +442,7 @@ private fun basicKeys(vm: CalcViewModel, style: NumberStyle): List<List<KeyDef?>
     )
 }
 
-/** The band above the keys: one row folded, three unfolded. */
+/** The band above the keys: its first row always shown, the two others unfolded ([open] turns the fold key). */
 private fun scientific(vm: CalcViewModel, open: Boolean, showFold: Boolean, fold: () -> Unit): List<List<KeyDef?>> {
     val inv = vm.inverse
     val root = if (inv) KeyDef("x²", KeyKind.FUNCTION, "Square") { vm.suffix(Sym.SQUARE) } else KeyDef("√", KeyKind.FUNCTION, "Square root") { vm.piece("√") }
@@ -441,7 +454,6 @@ private fun scientific(vm: CalcViewModel, open: Boolean, showFold: Boolean, fold
         if (showFold) KeyDef(null, KeyKind.TOGGLE, if (open) "Fewer functions" else "More functions", icon = if (open) AppIcons.ExpandLess else AppIcons.ExpandMore) { fold(); Feel.TICK }
         else KeyDef("e", KeyKind.FUNCTION, "Euler's number") { vm.piece("e") }
     )
-    if (!open) return listOf(first)
     return listOf(
         first,
         listOf(
@@ -493,6 +505,9 @@ private fun fn(vm: CalcViewModel, inv: Boolean, name: String, inverse: String) =
     if (inv) KeyDef(inverse, KeyKind.FUNCTION, "Inverse $name") { vm.piece("$inverse(") }
     else KeyDef(name, KeyKind.FUNCTION, name) { vm.piece("$name(") }
 
+/** Material's least touch target. */
+private val KEY_MIN = 48.dp
+
 /** AOSP Calculator's reveal: android's long and medium animation times. */
 private const val REVEAL_MS = 500
 private const val FADE_MS = 400
@@ -500,15 +515,10 @@ private const val FADE_MS = 400
 /** Undo after a clear, Redo after an undo: a pill beside the result's actions. */
 @Composable
 private fun UndoPill(offer: Offer, onClick: () -> Unit) {
-    ZoneSurface(shape = CircleShape, accent = true, onClick = onClick, modifier = Modifier.heightIn(min = 44.dp).sink(0.9f)) {
-        AnimatedContent(offer, transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "offer") { o ->
-            Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The arrow turns back the way it points, once, as it comes.
-                val turn = remember { androidx.compose.animation.core.Animatable(if (o == Offer.UNDO) 90f else -90f) }
-                LaunchedEffect(Unit) { turn.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 400f)) }
-                Icon(if (o == Offer.UNDO) AppIcons.Undo else AppIcons.Redo, contentDescription = null, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn.value })
-                Text(if (o == Offer.UNDO) "Undo" else "Redo", style = MaterialTheme.typography.labelLarge)
-            }
+    ZoneSurface(shape = CircleShape, accent = true, onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (offer == Offer.UNDO) AppIcons.Undo else AppIcons.Redo, contentDescription = null, modifier = Modifier.size(24.dp))
+            Text(if (offer == Offer.UNDO) "Undo" else "Redo", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

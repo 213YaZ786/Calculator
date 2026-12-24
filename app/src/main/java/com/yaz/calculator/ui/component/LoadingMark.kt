@@ -58,8 +58,9 @@ fun LoadingMark(
         Key(ImageBitmap.imageResource(R.drawable.keys_mark_key3), ImageBitmap.imageResource(R.drawable.keys_mark_key3_shine), ImageBitmap.imageResource(R.drawable.keys_mark_key3_sign), 0.5078f, 0.5312f, 0.6719f, 0.6906f)
     )
     val colors = MaterialTheme.colorScheme
-    // The launcher icon's own tone (ic_launcher_disc), so the mark is the icon by day and by night.
-    val tone = androidx.compose.ui.res.colorResource(android.R.color.system_accent1_500)
+    // The theme's primary, as Dialer's mark.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/LoadingMark.kt#LoadingMark
+    val tone = colors.primary
     val tint = remember(tone) { ColorFilter.tint(tone, BlendMode.Modulate) }
     val transition = rememberInfiniteTransition(label = "typing")
     val clock by transition.animateFloat(

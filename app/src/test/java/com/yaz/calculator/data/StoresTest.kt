@@ -26,7 +26,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Plain bytes behind their label, in the Vault's place; [busy] as a Keystore that does not answer. */
-class PlainAead(private val busy: Boolean = false) : Aead {
+class PlainAead(var busy: Boolean = false) : Aead {
     override fun encrypt(plaintext: ByteArray, associatedData: ByteArray) = associatedData + plaintext
 
     override fun decrypt(ciphertext: ByteArray, associatedData: ByteArray): ByteArray {
@@ -82,13 +82,21 @@ class StoresTest {
     @Test
     fun aReadThatFailsNeverWritesTheFile() {
         file.writeText(old)
-        val store = store(PlainAead(busy = true))
+        val aead = PlainAead(busy = true)
+        val store = store(aead)
         await("the read is over") { store.loaded.value }
         val sheet = store.create()
         store.write(sheet.id, "1+1")
         rest()
         assertArrayEquals(old.toByteArray(), file.readBytes())
-        assertEquals(listOf("1+1"), store.sheets.value.map { it.text })
+        assertEquals(emptyList<Sheet>(), store.sheets.value)
+        assertTrue(store.isError.value)
+        // Try again: the same file read once more through the same DataStore, its bytes untouched meanwhile.
+        aead.busy = false
+        store.refresh()
+        await("read again") { store.loaded.value && !store.isError.value }
+        assertEquals(listOf(Sheet("a", "rent = 500", 1)), store.sheets.value)
+        assertArrayEquals(old.toByteArray(), file.readBytes())
     }
 
     @Test

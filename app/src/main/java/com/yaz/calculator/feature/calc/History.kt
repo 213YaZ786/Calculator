@@ -1,6 +1,23 @@
 package com.yaz.calculator.feature.calc
 
-import com.yaz.calculator.ui.component.sink
+import com.yaz.calculator.ui.component.PageGutter
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.IntOffset
 import android.text.format.DateUtils
 import android.content.ClipData
 import androidx.compose.foundation.combinedClickable
@@ -23,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,23 +77,30 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
     }
     // Newest first in the list, drawn from the bottom up.
     val rows = remember(entries) { rowsOf(entries) }
+    // The newest line is brought to the bottom when one is added.
+    LaunchedEffect(entries.lastOrNull()?.at) { state.scrollToItem(0) }
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val place = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     LazyColumn(
         modifier.fillMaxSize(),
         state = state,
         reverseLayout = true,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 8.dp),
+        // The bottom as given, so that beside the keys the last line is level with their bottom row.
+        contentPadding = PaddingValues(start = PageGutter, end = PageGutter, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.Bottom)
     ) {
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/LazyDslSamples.kt#AnimateItemSample
         items(rows, key = { it.key }) { row ->
+            val item = Modifier.animateItem(fadeInSpec = fade, placementSpec = place, fadeOutSpec = fade)
             when (row) {
                 is Row.Day -> Text(
                     row.label,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
+                    modifier = item.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)
                 )
-                is Row.Line -> Line(vm, style, row.entry, onTaken)
+                is Row.Line -> Line(vm, style, row.entry, onTaken, item)
             }
         }
     }
@@ -88,7 +111,7 @@ fun HistoryList(vm: CalcViewModel, style: NumberStyle, padding: PaddingValues, o
  * takes the result; a swipe either way or its long press menu removes it.
  */
 @Composable
-private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: () -> Unit) {
+private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val menu = rememberPillMenu()
     val clipboard = LocalClipboard.current
@@ -99,21 +122,20 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
     androidx.compose.runtime.LaunchedEffect(entry.expression, data.stored.size) {
         entry.expression.filter(com.yaz.calculator.engine.Sym::isRef).forEach(vm::showLater)
     }
-    SwipeRow(start = delete, end = delete, modifier = Modifier.fillMaxWidth().then(menu.tracker)) {
-        ZoneSurface(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth().sink(0.97f)) {
-            Column(Modifier.padding(vertical = 6.dp)) {
-                Text(
+    SwipeRow(start = delete, end = delete, modifier = modifier.fillMaxWidth().then(menu.tracker)) {
+        ZoneSurface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                HistoryFormulaContainer(
                     style.show(vm.spelled(entry.expression)),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier
+                    Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .combinedClickable(onClickLabel = "Write again", onLongClickLabel = "More", onLongClick = { menu.open() }) {
                             feelIt(haptics, vm.takeExpression(entry))
                             onTaken()
                         }
+                        .heightIn(min = 48.dp)
+                        .wrapContentHeight()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 )
                 Text(
@@ -123,11 +145,13 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
                     textAlign = TextAlign.End,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .combinedClickable(onClickLabel = "Use this result", onLongClickLabel = "More", onLongClick = { menu.open() }) {
                             feelIt(haptics, vm.takeResult(entry))
                             onTaken()
                         }
+                        .heightIn(min = 48.dp)
+                        .wrapContentHeight()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }
@@ -146,6 +170,54 @@ private fun Line(vm: CalcViewModel, style: NumberStyle, entry: Entry, onTaken: (
     }
 }
 
+/**
+ * A formula on one line, as wide as it is: a short one at the end, a long one read from its beginning, scrolled
+ * sideways and faded where it is cut.
+ */
+// https://raw.githubusercontent.com/LineageOS/android_packages_apps_ExactCalculator/lineage-24.0/res/layout/history_item.xml#history_formula_container
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/BasicMarqueeSamples.kt#BasicMarqueeWithFadedEdgesSample
+// not ported: BasicMarqueeWithFadedEdgesSample (in app/src/main/java/com/yaz/calculator/feature/calc/History.kt#HistoryFormulaContainer)
+// not ported: basicMarquee, MarqueeSpacing, iterations (platform: scrolled by finger)
+@Composable
+private fun HistoryFormulaContainer(text: String, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    val edgeWidth = 32.dp
+    fun ContentDrawScope.drawFadedEdge(leftEdge: Boolean) {
+        val edgeWidthPx = edgeWidth.toPx()
+        drawRect(
+            topLeft = Offset(if (leftEdge) 0f else size.width - edgeWidthPx, 0f),
+            size = Size(edgeWidthPx, size.height),
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, Color.Black),
+                startX = if (leftEdge) 0f else size.width,
+                endX = if (leftEdge) edgeWidthPx else size.width - edgeWidthPx
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
+    BoxWithConstraints(modifier) {
+        val width = maxWidth
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (scroll.value > 0) drawFadedEdge(leftEdge = true)
+                    if (scroll.value < scroll.maxValue) drawFadedEdge(leftEdge = false)
+                }
+                // A formula that fits leaves the swipe to the row.
+                .horizontalScroll(scroll, enabled = scroll.maxValue > 0 && scroll.maxValue < Int.MAX_VALUE)
+                .widthIn(min = width)
+        )
+    }
+}
+
 private sealed interface Row {
     val key: String
 
@@ -157,15 +229,17 @@ private sealed interface Row {
 private fun rowsOf(entries: List<Entry>): List<Row> {
     val out = ArrayList<Row>()
     var day: String? = null
-    var dayStart = 0L
-    for ((i, e) in entries.withIndex().reversed()) {
+    // A line's key is its entry's, the same once another is deleted; two alike are told apart.
+    val alike = HashMap<String, Int>()
+    for (e in entries.asReversed()) {
         val label = dayLabel(e.at)
-        if (day != null && label != day) out += Row.Day(day, "day-$dayStart")
+        if (day != null && label != day) out += Row.Day(day, "day-$day")
         day = label
-        dayStart = e.at
-        out += Row.Line(e, "line-$i-${e.at}")
+        val key = "line-${e.at}-${e.expression}"
+        val n = alike.merge(key, 1, Int::plus)
+        out += Row.Line(e, "$key-$n")
     }
-    if (day != null) out += Row.Day(day, "day-$dayStart")
+    if (day != null) out += Row.Day(day, "day-$day")
     return out
 }
 

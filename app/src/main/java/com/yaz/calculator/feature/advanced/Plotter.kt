@@ -54,8 +54,8 @@ fun Plotter(
 ) {
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
-    val label = TextStyle(fontSize = 11.sp, color = colors.onSurfaceVariant)
-    val strong = TextStyle(fontSize = 13.sp, color = colors.onSurface)
+    val label = TextStyle(fontSize = 14.sp, color = colors.onSurfaceVariant)
+    val strong = TextStyle(fontSize = 14.sp, color = colors.onSurface)
     val current by rememberUpdatedState(window)
     val change by rememberUpdatedState(onWindow)
     val touch by rememberUpdatedState(onTouch)
@@ -146,16 +146,16 @@ fun Plotter(
 
         traced?.let { x ->
             drawLine(axis.copy(alpha = 0.6f), Offset(sx(x), 0f), Offset(sx(x), size.height), 1.5f)
-            var row = 8f
+            var row = 4.dp.toPx()
             val head = measurer.measure("x = " + number(x, style, 5), strong)
-            drawText(head, topLeft = Offset(8f, row))
-            row += head.size.height + 2f
+            drawText(head, topLeft = Offset(4.dp.toPx(), row))
+            row += head.size.height + 1.dp.toPx()
             for ((c, color) in curves) {
                 val y = c(x)
                 if (y.isFinite()) drawCircle(color, 5.dp.toPx(), Offset(sx(x), sy(y)))
                 val t = measurer.measure("y = " + (if (y.isFinite()) number(y, style, 5) else "Not a number"), strong.copy(color = color))
-                drawText(t, topLeft = Offset(8f, row))
-                row += t.size.height + 2f
+                drawText(t, topLeft = Offset(4.dp.toPx(), row))
+                row += t.size.height + 1.dp.toPx()
             }
         }
     }

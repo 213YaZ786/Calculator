@@ -100,9 +100,17 @@ class Rates(context: Context, private val scope: CoroutineScope) {
         try {
             if (connection.responseCode != 200) error("http ${connection.responseCode}")
             connection.inputStream.use { input ->
-                val bytes = input.readNBytes(MAX_BYTES + 1)
-                if (bytes.size > MAX_BYTES) error("too large")
-                return bytes.decodeToString()
+                // InputStream.readNBytes is Android 13's: Guava's read fills the same buffer.
+                // https://raw.githubusercontent.com/google/guava/master/guava/src/com/google/common/io/ByteStreams.java#read
+                val bytes = ByteArray(MAX_BYTES + 1)
+                var total = 0
+                while (total < bytes.size) {
+                    val result = input.read(bytes, total, bytes.size - total)
+                    if (result == -1) break
+                    total += result
+                }
+                if (total > MAX_BYTES) error("too large")
+                return bytes.decodeToString(0, total)
             }
         } finally {
             connection.disconnect()

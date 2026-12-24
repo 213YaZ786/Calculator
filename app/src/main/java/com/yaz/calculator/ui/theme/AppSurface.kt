@@ -17,6 +17,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.yaz.calculator.data.settings.SettingsStore
 import com.yaz.calculator.data.settings.ThemeMode
+import com.yaz.calculator.ui.component.LocalLeftHanded
+import com.yaz.calculator.ui.component.OneHandedMode
 import com.yaz.calculator.ui.glass.LocalGlass
 import com.yaz.calculator.ui.glass.glassGround
 import com.yaz.calculator.ui.glass.rememberGlassLook
@@ -48,10 +50,18 @@ fun ComponentActivity.AppSurface(content: @Composable () -> Unit) {
     }
 
     AppTheme(darkTheme = dark, pureBlack = settings.pureBlack, textScale = settings.textScale) {
-        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass)
+        // Quiet glass, the long press menu's pane for every pane.
+        // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/src/main/java/com/yaz/contacts/ui/theme/AppSurface.kt#AppSurface
+        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true)
+        // Left-handed: the side the thumb's buttons sit on, read by every screen under this frame.
+        val oneHandedMode = settings.oneHandedMode
         // Text and icons take the theme's colour in every window: without it
         // Compose draws them black, unreadable on a dark ground.
-        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        CompositionLocalProvider(
+            LocalGlass provides look,
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalLeftHanded provides (oneHandedMode == OneHandedMode.START)
+        ) {
             Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                 content()
             }

@@ -83,7 +83,7 @@ fun GraphDialog(curves: List<Plotted>, style: NumberStyle, onDismiss: () -> Unit
                 }
                 Spacer(Modifier.height(8.dp))
                 // The advanced mode's plotter: square units, −10 to 10 across.
-                BoxWithConstraints(Modifier.fillMaxWidth().height(height).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(height).clip(androidx.compose.material3.MaterialTheme.shapes.large)) {
                     val half = 10.0 * (maxHeight / maxWidth)
                     var window by remember { mutableStateOf(Window(-10.0, 10.0, -half, half)) }
                     var traced by remember { mutableStateOf<Double?>(null) }

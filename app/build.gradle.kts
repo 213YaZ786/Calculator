@@ -12,11 +12,18 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Screens drawn on the JVM and compared.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/build.gradle.kts#testOptions
+    alias(libs.plugins.roborazzi)
 }
 
 android {
     namespace = "com.yaz.calculator"
-    compileSdk = 37
+    // API 37.1 or newer, as the catalogue's Compose asks.
+    // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/build.gradle.kts#testOptions
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.yaz.calculator"
@@ -89,6 +96,9 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             all {
+                // https://raw.githubusercontent.com/213YaZ786/Contacts/main/app/build.gradle.kts#testOptions
+                it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                it.maxHeapSize = "4096m"
                 // https://robolectric.org/getting-started/
                 it.jvmArgs(
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -147,6 +157,12 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation("androidx.test.ext:junit:1.3.0")
+    // The screens' pictures.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 // The computer algebra system: Giac (GPL-3.0, Bernard Parisse), from

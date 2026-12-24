@@ -6,13 +6,23 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButtonShapes
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +45,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,9 +66,8 @@ import com.yaz.calculator.ui.component.rememberHaptics
 import com.yaz.calculator.ui.glass.GlassLook
 import com.yaz.calculator.ui.glass.LocalGlass
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-/** What a key is, which gives its colour and its motion. */
+/** What a key is, which gives its colour. */
 enum class KeyKind { DIGIT, OPERATOR, EQUALS, CLEAR, BACK, FUNCTION, TOGGLE, GOLD }
 
 class KeyDef(
@@ -69,7 +77,7 @@ class KeyDef(
     val icon: ImageVector? = null,
     /** A toggle switched on (DEG, INV): washed in the accent. */
     val on: Boolean = false,
-    /** A key that does nothing here (8 in octal): faded, it shakes when pressed. */
+    /** A key that does nothing here (8 in octal): faded, the vibration refuses it. */
     val dim: Boolean = false,
     /** A key that glows, as π on its day. */
     val glow: Boolean = false,
@@ -82,8 +90,7 @@ class KeyDef(
 
 /**
  * Keys in a grid that fills the room it is given: every cell the same size,
- * the key a pill or a disc depending on the cell. On first showing, the
- * keys pop in row after row.
+ * the key a pill or a disc depending on the cell.
  */
 @Composable
 fun KeyGrid(rows: List<List<KeyDef?>>, modifier: Modifier = Modifier, gap: Dp = 10.dp, firstIndex: Int = 0) {
@@ -111,32 +118,24 @@ fun KeyGrid(rows: List<List<KeyDef?>>, modifier: Modifier = Modifier, gap: Dp = 
 @Composable
 private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
     val haptics = rememberHaptics()
-    val scope = rememberCoroutineScope()
     val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    // Under the finger the disc squares a little and sinks.
-    val corner by animateFloatAsState(if (pressed) 30f else 50f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "corner")
-    val sink by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.45f, stiffness = 900f), label = "sink")
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 14L)
-        appear.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
-    }
     // The keys fall off the screen and come back (Settings' version tapped seven times).
     val fall = remember { Animatable(0f) }
     val fellAt = Eggs.fellAt
+    val back = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     LaunchedEffect(fellAt) {
         if (!Eggs.falling(fellAt)) return@LaunchedEffect
         delay(500L + index * 25L)
         fall.animateTo(1f, tween(650, easing = androidx.compose.animation.core.FastOutLinearInEasing))
         delay(350)
-        fall.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow))
+        fall.animateTo(0f, back)
     }
     var centre by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val kick = remember { Animatable(0f) }
-    val shake = remember { Animatable(0f) }
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(percent = corner.toInt())
+    // Dialer's key: round, morphing to Material's large pressed shape under the finger, on the scheme.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#shapeForInteraction
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    val shape = shapeForInteraction(IconButtonDefaults.shapes(pressedShape = IconButtonDefaults.largePressedShape), press)
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlass.current
 
@@ -160,19 +159,9 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
     Box(
         modifier
             .graphicsLayer {
-                val s = (0.4f + 0.6f * appear.value) * sink * (1f + if (key.kind == KeyKind.DIGIT) kick.value * 0.08f else 0f)
-                scaleX = s
-                scaleY = s
-                alpha = appear.value.coerceIn(0f, 1f) * if (key.dim) 0.38f else 1f
-                rotationZ = when (key.kind) {
-                    KeyKind.OPERATOR -> kick.value * 14f
-                    else -> 0f
-                } + fall.value * ((index * 37) % 61 - 30)
-                translationX = with(density) {
-                    shake.value * 8.dp.toPx() + if (key.kind == KeyKind.BACK) -kick.value * 10.dp.toPx() else 0f
-                }
-                translationY = with(density) { (if (key.kind == KeyKind.FUNCTION) -kick.value * 5.dp.toPx() else 0f) + fall.value * 1400.dp.toPx() }
-                rotationX = if (key.kind == KeyKind.TOGGLE) kick.value * 180f else 0f
+                alpha = if (key.dim) 0.38f else 1f
+                rotationZ = fall.value * ((index * 37) % 61 - 30)
+                translationY = with(density) { fall.value * 1400.dp.toPx() }
             },
         contentAlignment = Alignment.Center
     ) {
@@ -183,14 +172,6 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
             val ring = colors.primary
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(ring.copy(alpha = breath * 0.5f), radius = size.minDimension / 2f * (1f + breath * 0.18f))
-            }
-        }
-        // "=" sends a ring of light out when it gives a result.
-        if (key.kind == KeyKind.EQUALS && kick.value > 0f) {
-            val ring = colors.primary
-            Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2f * (1f + (1f - kick.value) * 0.45f)
-                drawCircle(ring.copy(alpha = kick.value * 0.45f), radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
             }
         }
         CompositionLocalProvider(LocalGlass provides look) {
@@ -204,7 +185,7 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
                     .onGloballyPositioned { centre = it.boundsInRoot().center }
                     .combinedClickable(
                         interactionSource = press,
-                        indication = null,
+                        indication = LocalIndication.current,
                         role = Role.Button,
                         onLongClick = key.longPress?.let { long -> {
                             val feel = long(centre)
@@ -213,23 +194,15 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
                     ) {
                         val feel = key.pressAt?.invoke(centre) ?: key.press()
                         feelIt(haptics, feel)
-                        scope.launch {
-                            if (feel == Feel.REJECT) {
-                                shake.animateTo(0f, keyframes { durationMillis = 260; 1f at 50; -1f at 110; 0.6f at 170; -0.3f at 220 })
-                            } else {
-                                kick.snapTo(1f)
-                                kick.animateTo(0f, if (key.kind == KeyKind.EQUALS) tween(520) else spring(dampingRatio = 0.35f, stiffness = 500f))
-                            }
-                        }
                     }
             ) {
                 CompositionLocalProvider(LocalContentColor provides ink) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         // Labels sized from the key, so a tablet's keys read as well as a phone's.
                         val big = key.kind == KeyKind.DIGIT || key.kind == KeyKind.OPERATOR || key.kind == KeyKind.EQUALS || key.kind == KeyKind.CLEAR
-                        val textSize = with(density) { (side * if (big) 0.36f else if (key.kind == KeyKind.GOLD) 0.22f else 0.28f).toSp() }
+                        val textSize = with(density) { maxOf((side * if (big) 0.36f else 0.28f).toSp().value, 14f).sp }
                         if (key.icon != null) {
-                            Icon(key.icon, contentDescription = null, modifier = Modifier.size(side * 0.34f))
+                            Icon(key.icon, contentDescription = null, modifier = Modifier.size(maxOf(side * 0.34f, 24.dp)))
                         } else {
                             Text(
                                 key.label.orEmpty(),
@@ -245,6 +218,160 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
             }
         }
     }
+}
+
+/**
+ * The container's shape for the press: the shapes' own when static, else the pressed shape while pressed, morphing on
+ * the theme's default effects spec (no bounce).
+ * https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#shapeForInteraction
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun shapeForInteraction(shapes: IconButtonShapes, interactionSource: MutableInteractionSource): Shape {
+    if (shapes.isStatic) {
+        return shapes.shape
+    }
+    val defaultAnimationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    return shapeByInteraction(shapes, pressed, defaultAnimationSpec)
+}
+
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#isCornerBasedShape
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val IconButtonShapes.isCornerBasedShape: Boolean
+    get() = shape is CornerBasedShape && pressedShape is CornerBasedShape
+
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#isStatic
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val IconButtonShapes.isStatic: Boolean
+    get() = shape === pressedShape
+
+// https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/GlassKeypad.kt#shapeByInteraction
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun shapeByInteraction(shapes: IconButtonShapes, pressed: Boolean, animationSpec: FiniteAnimationSpec<Float>): Shape {
+    val shape =
+        if (pressed) {
+            shapes.pressedShape
+        } else shapes.shape
+
+    if (shapes.isCornerBasedShape) {
+        return key(shapes) { rememberAnimatedShape(shape as CornerBasedShape, animationSpec) }
+    }
+    return shape
+}
+
+/**
+ * The morph between two corner based shapes, reversing smoothly when the target goes back to the start before the end.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt#AnimatedShapeState
+ * not ported: Interpolatable.lerp (platform: internal to compose ui)
+ */
+@Stable
+private class AnimatedShapeState(
+    initialShape: CornerBasedShape,
+    val spec: FiniteAnimationSpec<Float>,
+) {
+    var startShape: CornerBasedShape = initialShape
+    var targetShape: CornerBasedShape = initialShape
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt#AnimatedShapeState
+    val progress = Animatable(1f)
+
+    private var cachedProgress: Float = -1f
+    private var cachedMorphedShape: CornerBasedShape? = null
+
+    /** The shape between start and target at [progress], kept while it does not move. */
+    fun getMorphedShape(): CornerBasedShape {
+        val currentProgress = progress.value
+        val cached = cachedMorphedShape
+
+        if (currentProgress == cachedProgress && cached != null) {
+            return cached
+        }
+
+        val morphed = lerp(startShape, targetShape, currentProgress)
+        cachedProgress = currentProgress
+        cachedMorphedShape = morphed
+        return morphed
+    }
+
+    suspend fun animateToShape(newTarget: CornerBasedShape) {
+        if (targetShape == newTarget) return
+
+        if (newTarget == startShape) {
+            // The user reversed their action before the animation finished: flip the progress, reverse the velocity.
+            startShape = targetShape
+            targetShape = newTarget
+            cachedMorphedShape = null
+
+            val p = progress.value
+            val v = progress.velocity
+
+            progress.snapTo(1f - p)
+            progress.animateTo(1f, spec, initialVelocity = -v)
+        } else {
+            // A new target: freeze the shape visible now and morph from it.
+            val currentProgress = progress.value
+            val capturedStart = startShape
+            val capturedTarget = targetShape
+
+            startShape =
+                when (currentProgress) {
+                    1f -> capturedTarget
+                    0f -> capturedStart
+                    else -> lerp(capturedStart, capturedTarget, currentProgress)
+                }
+
+            targetShape = newTarget
+            cachedMorphedShape = null
+            progress.snapTo(0f)
+            progress.animateTo(1f, spec)
+        }
+    }
+
+    // Interpolatable.lerp of two corner based shapes: each corner resolved at the shape's size.
+    private fun lerp(start: CornerBasedShape, stop: CornerBasedShape, fraction: Float): CornerBasedShape =
+        RoundedCornerShape(
+            topStart = lerp(start.topStart, stop.topStart, fraction),
+            topEnd = lerp(start.topEnd, stop.topEnd, fraction),
+            bottomEnd = lerp(start.bottomEnd, stop.bottomEnd, fraction),
+            bottomStart = lerp(start.bottomStart, stop.bottomStart, fraction)
+        )
+
+    private fun lerp(start: CornerSize, stop: CornerSize, fraction: Float): CornerSize = object : CornerSize {
+        override fun toPx(shapeSize: Size, density: Density): Float =
+            androidx.compose.ui.util.lerp(start.toPx(shapeSize, density), stop.toPx(shapeSize, density), fraction)
+    }
+}
+
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt#rememberAnimatedShape
+// not ported: offset and CenterOpticallyCoefficient (platform: ShapeWithHorizontalCenterOptically is internal to material3)
+@Composable
+private fun rememberAnimatedShape(state: AnimatedShapeState): Shape {
+    return remember(state) {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                // Returns the cached shape or allocates a new one if progress advanced
+                val morphedShape = state.getMorphedShape()
+
+                // Delegate outline creation to the morphed shape
+                return morphedShape.createOutline(size, layoutDirection, density)
+            }
+        }
+    }
+}
+
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/AnimatedShape.kt#rememberAnimatedShape
+@Composable
+private fun rememberAnimatedShape(currentShape: CornerBasedShape, animationSpec: FiniteAnimationSpec<Float>): Shape {
+    val state =
+        remember(animationSpec) {
+            AnimatedShapeState(initialShape = currentShape, spec = animationSpec)
+        }
+
+    LaunchedEffect(currentShape, state) { state.animateToShape(currentShape) }
+
+    return rememberAnimatedShape(state)
 }
 
 private val GOLD_DAY = Color(0xFFD4AF37)

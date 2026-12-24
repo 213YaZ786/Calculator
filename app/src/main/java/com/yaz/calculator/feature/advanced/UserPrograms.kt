@@ -1,6 +1,9 @@
 package com.yaz.calculator.feature.advanced
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -56,7 +58,6 @@ import com.yaz.calculator.ui.component.QuietButton
 import com.yaz.calculator.ui.component.ZoneAlertDialog
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
-import com.yaz.calculator.ui.component.sink
 import com.yaz.calculator.ui.icon.AppIcons
 import kotlinx.coroutines.awaitCancellation
 
@@ -68,7 +69,7 @@ fun MyPrograms(adv: AdvancedViewModel) {
     val data by adv.data.collectAsState()
     Text(MINE.get(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp, start = 4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ZoneSurface(shape = RoundedCornerShape(18.dp), accent = true, onClick = { haptics.tick(); adv.edit(-1) }, modifier = Modifier.sink(0.95f)) {
+        ZoneSurface(shape = MaterialTheme.shapes.large, accent = true, onClick = { haptics.tick(); adv.edit(-1) }, modifier = Modifier.heightIn(min = 48.dp)) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
@@ -76,10 +77,10 @@ fun MyPrograms(adv: AdvancedViewModel) {
             }
         }
         data.userPrograms.forEachIndexed { i, p ->
-            ZoneSurface(shape = RoundedCornerShape(18.dp), onClick = { haptics.tick(); adv.runUser(i) }, modifier = Modifier.widthIn(min = 120.dp, max = 240.dp).sink(0.95f)) {
+            ZoneSurface(shape = MaterialTheme.shapes.large, onClick = { haptics.tick(); adv.runUser(i) }, modifier = Modifier.widthIn(min = 120.dp, max = 240.dp).heightIn(min = 48.dp)) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("${p.source.lines().count { it.isNotBlank() }} " + LINES.get(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${p.source.lines().count { it.isNotBlank() }} " + LINES.get(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -94,7 +95,7 @@ fun ProgramEditor(adv: AdvancedViewModel) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(AppIcons.Close, contentDescription = CANCEL.get(), modifier = Modifier.size(40.dp).clip(CircleShape).clickable { haptics.tick(); adv.cancelEdit() }.padding(8.dp), tint = colors.onSurfaceVariant)
+            Icon(AppIcons.Close, contentDescription = CANCEL.get(), modifier = Modifier.size(48.dp).clip(CircleShape).clickable { haptics.tick(); adv.cancelEdit() }.padding(12.dp), tint = colors.onSurfaceVariant)
             BasicTextField(
                 state = adv.editorName,
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -111,9 +112,11 @@ fun ProgramEditor(adv: AdvancedViewModel) {
                 Text(
                     token.trim(),
                     style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.clip(CircleShape).sink(0.9f)
-                        .border(1.dp, colors.outlineVariant, CircleShape)
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clip(CircleShape)
+                        .background(colors.surfaceContainerHigh)
                         .clickable { haptics.tick(); insert(adv, token) }
+                        .heightIn(min = 48.dp).widthIn(min = 48.dp).wrapContentHeight()
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
@@ -153,15 +156,15 @@ fun ProgramRun(adv: AdvancedViewModel, style: NumberStyle) {
     var deleting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(AppIcons.ArrowBack, contentDescription = PROGRAMS.get(), modifier = Modifier.size(40.dp).clip(CircleShape).clickable { haptics.tick(); adv.closeRun() }.padding(8.dp))
+            Icon(AppIcons.ArrowBack, contentDescription = PROGRAMS.get(), modifier = Modifier.size(48.dp).clip(CircleShape).clickable { haptics.tick(); adv.closeRun() }.padding(12.dp))
             Text(program.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 4.dp))
             if (adv.finished) QuietButton(onClick = { haptics.tick(); adv.runUser(index) }) { Text(AGAIN.get()) }
             else QuietButton(onClick = { haptics.firm(); adv.stop() }) { Text(STOP.get()) }
             QuietButton(onClick = { haptics.tick(); adv.edit(index) }) { Text(EDIT.get()) }
-            Icon(AppIcons.Delete, contentDescription = DELETE.get(), tint = colors.error, modifier = Modifier.size(40.dp).clip(CircleShape).clickable { deleting = true }.padding(8.dp))
+            Icon(AppIcons.Delete, contentDescription = DELETE.get(), tint = colors.error, modifier = Modifier.size(48.dp).clip(CircleShape).clickable { deleting = true }.padding(12.dp))
         }
         val list = rememberLazyListState()
-        LaunchedEffect(adv.console.size) { if (adv.console.isNotEmpty()) list.animateScrollToItem(adv.console.lastIndex) }
+        LaunchedEffect(adv.console.size) { if (adv.console.isNotEmpty()) list.scrollToItem(adv.console.lastIndex) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), state = list) {
             items(adv.console) { line ->
                 Text(style.show(line), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 17.sp, color = if (line.startsWith("ERR")) colors.error else colors.onSurface))

@@ -1,6 +1,6 @@
 package com.yaz.calculator.feature.advanced
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -60,7 +59,6 @@ import com.yaz.calculator.feature.calc.showIn
 import com.yaz.calculator.ui.component.GlassSlider
 import com.yaz.calculator.ui.component.ZoneSurface
 import com.yaz.calculator.ui.component.rememberHaptics
-import com.yaz.calculator.ui.component.sink
 import com.yaz.calculator.ui.icon.AppIcons
 import kotlinx.coroutines.awaitCancellation
 
@@ -99,7 +97,7 @@ private fun ProgramList(adv: AdvancedViewModel) {
                 }
                 if (query.text.isNotEmpty()) Icon(
                     AppIcons.Close, contentDescription = CLEAR.get(), tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp).clip(CircleShape).clickable { query.clearText() }.padding(6.dp)
+                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable { query.clearText() }.padding(14.dp)
                 )
             }
         }
@@ -123,13 +121,13 @@ private fun ProgramList(adv: AdvancedViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 list.forEach { p ->
                     ZoneSurface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.large,
                         onClick = { haptics.tick(); adv.open(p) },
-                        modifier = Modifier.widthIn(min = 140.dp, max = 260.dp).sink(0.95f)
+                        modifier = Modifier.widthIn(min = 140.dp, max = 260.dp)
                     ) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(p.title.get(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(p.formula, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(p.formula, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -152,24 +150,25 @@ private fun ProgramView(adv: AdvancedViewModel, style: NumberStyle) {
     // Where the answer starts in the scrolled column.
     var answerTop by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(adv.outcome, adv.computing) {
         // No figure: the answer brought up under the fields, its first line in sight.
         if (adv.outcome == null || adv.computing || adv.showingScene) return@LaunchedEffect
         kotlinx.coroutines.delay(80)
         val target = (answerTop - with(density) { 120.dp.roundToPx() }).coerceIn(0, scroll.maxValue)
-        if (target > scroll.value) scroll.animateScrollTo(target)
+        if (target > scroll.value) scroll.animateScrollTo(target, settle)
     }
     LaunchedEffect(adv.outcome, adv.showingScene) {
         if (!adv.showingScene || adv.instant) return@LaunchedEffect
         // Once the keys have folded and the figure is laid out.
         kotlinx.coroutines.delay(350)
-        scroll.animateScrollTo(scroll.maxValue)
+        scroll.animateScrollTo(scroll.maxValue, settle)
     }
     Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 AppIcons.ArrowBack, contentDescription = "Programs",
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable { haptics.tick(); adv.open(null) }.padding(8.dp)
+                modifier = Modifier.size(48.dp).clip(CircleShape).clickable { haptics.tick(); adv.open(null) }.padding(12.dp)
             )
             Spacer(Modifier.width(4.dp))
             Text(p.title.get(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -185,14 +184,14 @@ private fun ProgramView(adv: AdvancedViewModel, style: NumberStyle) {
                 siblings.forEach { s ->
                     val chosen = s.id == p.id
                     ZoneSurface(
-                        shape = RoundedCornerShape(50),
+                        shape = CircleShape,
                         accent = chosen,
                         // The chosen one stays a tap target as in a Material choice group: it keeps the choice, with the press feedback.
                         onClick = { haptics.tick(); if (!chosen) adv.switchTo(s) },
                         // A minimum height, not a fixed one: the name may wrap in another language or at 200 %.
-                        modifier = Modifier.heightIn(min = 40.dp).sink(0.94f)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Box(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                             Text((s.short ?: s.title).get(), style = MaterialTheme.typography.labelLarge, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium)
                         }
                     }
@@ -242,21 +241,22 @@ private fun ProgramView(adv: AdvancedViewModel, style: NumberStyle) {
             val row = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 2.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .then(if (chosen) Modifier.border(1.dp, Gold.copy(alpha = 0.7f), RoundedCornerShape(14.dp)) else Modifier)
+                .clip(MaterialTheme.shapes.large)
+                .background(if (chosen) colors.secondaryContainer else Color.Transparent)
                 .clickable { haptics.tick(); adv.programField = i; adv.showingScene = false }
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
             if (wide) Column(row) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(field.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
-                    Text(field.name.get(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, modifier = Modifier.weight(1f))
+                    Text(field.name.get(), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
                 }
                 input(Modifier.fillMaxWidth().padding(top = 2.dp))
             } else Row(row, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(0.45f)) {
                     Text(field.symbol, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    if (field.name.get() != field.symbol) Text(field.name.get(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2)
+                    if (field.name.get() != field.symbol) Text(field.name.get(), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 input(Modifier.weight(0.45f))
                 Text(field.unit, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.15f))

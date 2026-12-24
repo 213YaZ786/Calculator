@@ -1,7 +1,6 @@
 package com.yaz.calculator.feature.advanced
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +64,9 @@ fun SceneView(scene: Scene, modifier: Modifier = Modifier, height: androidx.comp
     val yaw = remember(scene) { Animatable(home.first - 85f) }
     var pitch by remember(scene) { mutableFloatStateOf(home.second) }
     var zoom by remember(scene) { mutableFloatStateOf(1f) }
-    LaunchedEffect(scene) { yaw.animateTo(home.first, spring(dampingRatio = 0.75f, stiffness = 40f)) }
+    val arrive = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    val back = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(scene) { yaw.animateTo(home.first, arrive) }
     // A staged scene: one shape after another, 0.6 s each; else all at once.
     val drawn = remember(scene) { Animatable(if (scene.staged) 0f else 1f) }
     val count = scene.shapes.size.coerceAtLeast(1)
@@ -88,8 +88,8 @@ fun SceneView(scene: Scene, modifier: Modifier = Modifier, height: androidx.comp
         val c = (lo + hi) * 0.5
         c to max(1.0, pts.maxOf { (it - c).norm }) * 1.15
     }
-    ZoneSurface(shape = RoundedCornerShape(24.dp), modifier = modifier.fillMaxWidth().height(height)) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+    ZoneSurface(shape = MaterialTheme.shapes.extraLarge, modifier = modifier.fillMaxWidth().height(height)) {
+        Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraLarge)) {
             Canvas(
                 Modifier.fillMaxSize()
                     .pointerInput(scene) {
@@ -103,7 +103,7 @@ fun SceneView(scene: Scene, modifier: Modifier = Modifier, height: androidx.comp
                         detectTapGestures(onDoubleTap = {
                             haptics.tick()
                             pitch = home.second; zoom = 1f
-                            scope.launch { yaw.animateTo(home.first, spring(dampingRatio = 0.8f, stiffness = 120f)) }
+                            scope.launch { yaw.animateTo(home.first, back) }
                             scope.launch { play() }
                         })
                     }
@@ -196,7 +196,7 @@ private fun DrawScope.drawAxes(v: View, color: Color, measurer: androidx.compose
         val a = v.screen(axis * -r); val b = v.screen(axis * r)
         drawLine(color.copy(alpha = 0.55f), a, b, strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
         sceneArrowHead(a, b, color.copy(alpha = 0.55f), 8.dp.toPx())
-        drawText(measurer, name, b + Offset(6f, -6f), style = TextStyle(color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold))
+        drawText(measurer, name, b + Offset(3.dp.toPx(), -3.dp.toPx()), style = TextStyle(color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold))
     }
 }
 
