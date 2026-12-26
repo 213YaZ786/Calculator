@@ -66,8 +66,12 @@ import android.view.View
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalView
 import com.yaz.calculator.ui.component.Haptics
+import com.yaz.calculator.ui.component.LABEL_CONTRAST
 import com.yaz.calculator.ui.component.ZoneSurface
+import com.yaz.calculator.ui.component.chosenTint
+import com.yaz.calculator.ui.component.readableOver
 import com.yaz.calculator.ui.component.rememberHaptics
+import com.yaz.calculator.ui.component.washedGround
 import com.yaz.calculator.ui.glass.GlassLook
 import com.yaz.calculator.ui.glass.LocalGlass
 import kotlinx.coroutines.delay
@@ -156,11 +160,25 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val glass = LocalGlass.current
 
+    // How much of its tint a pane takes: a wash, or nearly all of it for a loud key.
+    val washAlpha = if (glass?.dark == true) 0.42f else 0.62f
+    val loudAlpha = if (glass?.dark == true) 0.80f else 0.88f
+
+    // In glass, a word on a container's tint is read against that tint over the page's ground, as the dock's chosen icon.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingDock.kt#L113-L121
     val (tint, ink) = when (key.kind) {
         KeyKind.EQUALS -> colors.primary to colors.onPrimary
-        KeyKind.CLEAR -> colors.tertiaryContainer to colors.onTertiaryContainer
+        KeyKind.CLEAR -> colors.tertiaryContainer to if (glass == null) {
+            colors.onTertiaryContainer
+        } else {
+            readableOver(washedGround(glass.haloGround ?: glass.ground, colors.tertiaryContainer.copy(alpha = loudAlpha)), colors.onTertiaryContainer, colors.onSurface, LABEL_CONTRAST)
+        }
         KeyKind.OPERATOR -> colors.secondaryContainer to colors.primary
-        KeyKind.TOGGLE -> if (key.on) colors.primaryContainer to colors.onPrimaryContainer else Color.Unspecified to colors.primary
+        KeyKind.TOGGLE -> when {
+            !key.on -> Color.Unspecified to colors.primary
+            glass != null -> colors.primaryContainer to chosenTint(glass, colors, colors.primaryContainer.copy(alpha = washAlpha), ratio = LABEL_CONTRAST)
+            else -> colors.primaryContainer to colors.onPrimaryContainer
+        }
         KeyKind.FUNCTION, KeyKind.BACK -> Color.Unspecified to colors.primary
         KeyKind.DIGIT -> Color.Unspecified to colors.onSurface
         // The advanced mode's own keys, in gold, as the user asked.
@@ -169,8 +187,8 @@ private fun CalcKey(key: KeyDef, side: Dp, index: Int, modifier: Modifier) {
     // Coloured glass for the loud keys: the same pane, tinted.
     val look = when {
         glass == null || tint == Color.Unspecified -> glass
-        key.kind == KeyKind.OPERATOR || key.kind == KeyKind.TOGGLE -> tinted(glass, tint.copy(alpha = if (glass.dark) 0.42f else 0.62f))
-        else -> tinted(glass, tint.copy(alpha = if (glass.dark) 0.80f else 0.88f))
+        key.kind == KeyKind.OPERATOR || key.kind == KeyKind.TOGGLE -> tinted(glass, tint.copy(alpha = washAlpha))
+        else -> tinted(glass, tint.copy(alpha = loudAlpha))
     }
 
     Box(

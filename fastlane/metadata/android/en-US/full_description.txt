@@ -1,0 +1,9 @@
+Calculator gives exact results: 1÷3×3 is 1, and digits unfold as far as you want.
+
+Scientific keys, a history you can take back, and a memory. An advanced mode adds graphs, tables, statistics, programs and computer algebra.
+
+The converter handles lengths, areas, volumes, weights, temperatures and every currency, with the day's rates kept for use offline.
+
+Sheets work out lines of words and numbers as you type: rent = 800, Food: 320.50, total.
+
+No account, no tracking, no ads. What you calculate stays sealed on your phone.

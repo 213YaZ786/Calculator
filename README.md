@@ -1,6 +1,10 @@
+<img src="fastlane/metadata/android/en-US/images/icon.png" width="96" alt="">
+
 # Calculator
 
 A calculator for Android. No account, no tracking, no ads.
+
+## What it does
 
 - Exact results: 1÷3×3 is 1, √2×√2 is 2, sin 30° is 0.5. Digits are cut,
   never rounded, and unfold as far as you want.
@@ -23,7 +27,27 @@ A calculator for Android. No account, no tracking, no ads.
   1.234.567 in Germany.
 - A Quick Settings tile, icon shortcuts, a hardware keyboard.
 
-## Credits
+## Install
+
+Android 12 or newer. Install and update it with
+[Store](https://github.com/213YaZ786/Store), or download the APK from
+[Releases](https://github.com/213YaZ786/Calculator/releases).
+
+## Check the file
+
+Each release gives the file's SHA-512 and SHA-256 and the SHA-256 of the certificate that signed it.
+
+- The file: `sha512sum Calculator-<version>.apk` must give the release's line.
+- The certificate: `apksigner verify --print-certs Calculator-<version>.apk` must give `f006b86dadc9be1c68deab3f53500dc04f7cb03a69d5bbd79daa0cad8160431b`.
+- Where it was built: `gh attestation verify Calculator-<version>.apk -R 213YaZ786/Calculator`.
+
+## Privacy
+
+What you calculate stays on your phone, sealed. The connections: the day's
+exchange rates (jsDelivr, else pages.dev), only when you use a currency, and
+the check for a new version on GitHub, made by Store when it is installed.
+
+## Thanks
 
 - Exact arithmetic: crcalc (Android Open Source Project, after Silicon
   Graphics' constructive reals) and ExactCalculator's UnifiedReal and
