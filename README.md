@@ -4,6 +4,8 @@
 
 A calculator for Android. No account, no tracking, no ads.
 
+<img src="fastlane/metadata/android/en-US/images/demo.webp" width="270" alt="Calculator filmed on a phone">
+
 ## What it does
 
 - Exact results: 1÷3×3 is 1, √2×√2 is 2, sin 30° is 0.5. Digits are cut,
