@@ -1,0 +1,5 @@
+Fixes
+Opening the graph no longer closes the app.
+A figure or a 3D scene drawn in a small space no longer closes it either.
+A graph zoomed in very far no longer freezes.
+The smallest numbers on the axes are written.

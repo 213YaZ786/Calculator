@@ -169,29 +169,42 @@ internal fun DrawScope.gridAndAxes(
     val stepY = niceStep((w.yMax - w.yMin) / 8)
     val axisY = sy(0.0).coerceIn(0f, size.height)
     val axisX = sx(0.0).coerceIn(0f, size.width)
-    var gx = floor(w.xMin / stepX) * stepX
-    while (gx <= w.xMax) {
+    for (gx in ticks(w.xMin, w.xMax, 8.0)) {
         drawLine(grid, Offset(sx(gx), 0f), Offset(sx(gx), size.height), 1f)
         if (abs(gx) > stepX / 2) {
             val t = measurer.measure(number(gx, style, 3), label)
             val at = sx(gx) - t.size.width / 2f
-            // Only the numbers that fit whole.
-            if (at >= 2f && at + t.size.width <= size.width - 2f) drawText(t, topLeft = Offset(at, (axisY + 4f).coerceIn(4f, size.height - t.size.height - 4f)))
+            // Only the numbers that fit whole; a plot lower than a number cuts it at the bottom.
+            if (at >= 2f && at + t.size.width <= size.width - 2f) drawText(t, topLeft = Offset(at, (axisY + 4f).coerceAtMost(size.height - t.size.height - 4f).coerceAtLeast(4f)))
         }
-        gx += stepX
     }
-    var gy = floor(w.yMin / stepY) * stepY
-    while (gy <= w.yMax) {
+    for (gy in ticks(w.yMin, w.yMax, 8.0)) {
         drawLine(grid, Offset(0f, sy(gy)), Offset(size.width, sy(gy)), 1f)
         if (abs(gy) > stepY / 2) {
             val t = measurer.measure(number(gy, style, 3), label)
             val at = sy(gy) - t.size.height / 2f
-            if (at >= 2f && at + t.size.height <= size.height - 2f) drawText(t, topLeft = Offset((axisX + 6f).coerceIn(4f, size.width - t.size.width - 4f), at))
+            if (at >= 2f && at + t.size.height <= size.height - 2f) drawText(t, topLeft = Offset((axisX + 6f).coerceAtMost(size.width - t.size.width - 4f).coerceAtLeast(4f), at))
         }
-        gy += stepY
     }
     drawLine(axis, Offset(sx(0.0), 0f), Offset(sx(0.0), size.height), 2f)
     drawLine(axis, Offset(0f, sy(0.0)), Offset(size.width, sy(0.0)), 2f)
+}
+
+/** The lines from [start] to [stop], about [count]: counted first, 64 at most, so that they always end. */
+// https://raw.githubusercontent.com/d3/d3-array/main/src/ticks.js#ticks
+private fun ticks(start: Double, stop: Double, count: Double): DoubleArray {
+    if (!(count > 0)) return DoubleArray(0)
+    if (start == stop) return doubleArrayOf(start)
+    val reverse = stop < start
+    val inc = niceStep((if (reverse) start - stop else stop - start) / count)
+    val i1 = floor((if (reverse) stop else start) / inc)
+    val i2 = floor((if (reverse) start else stop) / inc)
+    if (!(i2 >= i1)) return DoubleArray(0)
+    val n = (i2 - i1 + 1).coerceAtMost(64.0).toInt()
+    val ticks = DoubleArray(n)
+    if (reverse) for (i in 0 until n) ticks[i] = (i2 - i) * inc
+    else for (i in 0 until n) ticks[i] = (i1 + i) * inc
+    return ticks
 }
 
 /** 1, 2 or 5 times a power of ten, near [raw]. */
@@ -213,8 +226,10 @@ fun number(v: Double, style: NumberStyle, digits: Int): String {
     if (v.isInfinite()) return "Too large"
     // Very large or very small: 1.6×10²¹, as the calculator writes a power of ten.
     if (v != 0.0 && (abs(v) >= 1e7 || abs(v) < 1e-4)) {
-        val e = floor(log10(abs(v))).toInt()
-        val m = java.math.BigDecimal(v / 10.0.pow(e)).setScale(2, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+        // Under a double's normal range 10^e is nought or nearly: the exact digits instead.
+        val exact = if (abs(v) < java.lang.Double.MIN_NORMAL) java.math.BigDecimal(v).round(java.math.MathContext(3, java.math.RoundingMode.HALF_EVEN)) else null
+        val e = exact?.let { it.precision() - it.scale() - 1 } ?: floor(log10(abs(v))).toInt()
+        val m = (exact?.scaleByPowerOfTen(-e) ?: java.math.BigDecimal(v / 10.0.pow(e))).setScale(2, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
         val sup = e.toString().map { c -> if (c == '-') '⁻' else "⁰¹²³⁴⁵⁶⁷⁸⁹"[c - '0'] }.joinToString("")
         return style.show(m.replace('-', '−')) + "×10" + sup
     }

@@ -303,7 +303,7 @@ private fun DrawScope.drawLabel(v: View, s: Shape3, color: Color, ink: Color, me
     }
     val p = v.screen(at)
     val text = measurer.measure(s.label, TextStyle(color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold))
-    val place = Offset((p.x + 8).coerceIn(0f, size.width - text.size.width), (p.y - text.size.height - 4).coerceIn(0f, size.height - text.size.height))
+    val place = Offset((p.x + 8).coerceAtMost(size.width - text.size.width).coerceAtLeast(0f), (p.y - text.size.height - 4).coerceAtMost(size.height - text.size.height).coerceAtLeast(0f))
     drawText(text, topLeft = place, color = color.copy(alpha = 1f).let { androidx.compose.ui.graphics.lerp(it, ink, 0.35f) })
 }
 

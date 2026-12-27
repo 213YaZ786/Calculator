@@ -325,10 +325,10 @@ private fun DrawScope.drawShapeLabel(s: Shape2, w: Box2, color: Color, ink: Colo
         val d = b - a; val len = d.getDistance().coerceAtLeast(1f)
         val side = Offset(d.y / len, -d.x / len) * (14.dp.toPx() + text.size.height / 2f)
         val c = (a + b) / 2f + side
-        drawText(text, topLeft = Offset((c.x - text.size.width / 2).coerceIn(0f, size.width - text.size.width), (c.y - text.size.height / 2).coerceIn(0f, size.height - text.size.height)), color = lerp(color, ink, 0.35f))
+        drawText(text, topLeft = Offset((c.x - text.size.width / 2).coerceAtMost(size.width - text.size.width).coerceAtLeast(0f), (c.y - text.size.height / 2).coerceAtMost(size.height - text.size.height).coerceAtLeast(0f)), color = lerp(color, ink, 0.35f))
         return
     }
-    val place = if (rising) Offset((o.x + 10).coerceIn(0f, size.width - text.size.width), (o.y + 6).coerceIn(0f, size.height - text.size.height))
-    else if (centred) Offset((o.x - text.size.width / 2).coerceIn(0f, size.width - text.size.width), (o.y - text.size.height / 2).coerceIn(0f, size.height - text.size.height)) else Offset((o.x + 8).coerceIn(0f, size.width - text.size.width), (o.y - text.size.height - 4).coerceIn(0f, size.height - text.size.height))
+    val place = if (rising) Offset((o.x + 10).coerceAtMost(size.width - text.size.width).coerceAtLeast(0f), (o.y + 6).coerceAtMost(size.height - text.size.height).coerceAtLeast(0f))
+    else if (centred) Offset((o.x - text.size.width / 2).coerceAtMost(size.width - text.size.width).coerceAtLeast(0f), (o.y - text.size.height / 2).coerceAtMost(size.height - text.size.height).coerceAtLeast(0f)) else Offset((o.x + 8).coerceAtMost(size.width - text.size.width).coerceAtLeast(0f), (o.y - text.size.height - 4).coerceAtMost(size.height - text.size.height).coerceAtLeast(0f))
     drawText(text, topLeft = place, color = lerp(color, ink, 0.35f))
 }
