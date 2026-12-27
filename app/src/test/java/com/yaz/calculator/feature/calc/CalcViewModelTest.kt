@@ -25,11 +25,16 @@ import com.yaz.calculator.engine.CalcError
 import com.yaz.calculator.engine.NumberStyle
 import com.yaz.calculator.engine.Sym
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -162,13 +167,35 @@ class CalcViewModelTest {
         assertNull(vm.error)
     }
 
+    /**
+     * Presses [keys] with every thread of Dispatchers.Default held, so the work of equals cannot have run before the
+     * next key. Its tasks held on a barrier are
+     * https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/master/kotlinx-coroutines-core/jvm/test/scheduling/BlockingCoroutineDispatcherTest.kt#testNoCpuStarvation
+     */
+    private fun beforeAnyWork(keys: () -> Unit) = runBlocking {
+        val tasksNum = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val started = CountDownLatch(tasksNum)
+        val barrier = CountDownLatch(1)
+        val tasks = (1..tasksNum).map { launch(Dispatchers.Default) { started.countDown(); barrier.await() } }
+        try {
+            assertTrue("every thread is held", started.await(30, TimeUnit.SECONDS))
+            keys()
+            tasks.forEach { require(it.isActive) }
+        } finally {
+            barrier.countDown()
+            tasks.joinAll()
+        }
+    }
+
     @Test
     fun anyKeyStopsTheWorkOfEquals() {
         keys("1+2")
-        vm.equals()
-        // Pressed again while it runs: nothing.
-        assertEquals(Feel.REJECT, vm.equals())
-        vm.digit('9')
+        beforeAnyWork {
+            vm.equals()
+            // Pressed again while it runs: nothing.
+            assertEquals(Feel.REJECT, vm.equals())
+            vm.digit('9')
+        }
         rest()
         assertEquals("1+29", shown())
         assertEquals(false, vm.evaluated)
@@ -178,13 +205,17 @@ class CalcViewModelTest {
     @Test
     fun acAndAPasteStopItToo() {
         keys("1+2")
-        vm.equals()
-        vm.clear()
+        beforeAnyWork {
+            vm.equals()
+            vm.clear()
+        }
         rest()
         assertEquals("", shown())
         keys("1+2")
-        vm.equals()
-        keyboard("7")
+        beforeAnyWork {
+            vm.equals()
+            keyboard("7")
+        }
         rest()
         assertEquals("1+27", shown())
         assertEquals(false, vm.evaluated)
