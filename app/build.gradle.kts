@@ -148,7 +148,7 @@ dependencies {
     implementation(libs.koin.compose)
 
     // Numerical analysis for the advanced mode (roots, extrema, integrals), Apache 2.0, pure Java.
-    implementation("org.hipparchus:hipparchus-core:4.0.3")
+    implementation("org.hipparchus:hipparchus-core:5.0")
     implementation("org.hipparchus:hipparchus-optim:4.0.3")
     // The three sealed stores, Apache 2.0; its native counter is only for several processes.
     implementation("androidx.datastore:datastore-core:1.3.0")
